@@ -26,6 +26,7 @@ import { availableWarehousemen, findSupply, supplierOverview, supplyExpenses, vi
 import { supplyOrders, supplyStatuses, supplyTotal, type SupplyExpense } from "../supply";
 import { unitScale } from "../quantity";
 import { tableOrder } from "../table-query";
+import { factories } from "../warehouse-factories";
 import { getMovementCounts, getProduct, getProducts, warehouseRows } from "../warehouse-data";
 import { isWarehouseId, movementQuery, stockStatus, visibleMovements, warehouseOrders, warehouseView } from "../warehouse";
 import { requestOrders } from "../warehouse-requests";
@@ -128,7 +129,12 @@ export const reads: readonly Endpoint[] = [
       }
       return pageOf((await cursorPage(cursor, page)).map(payment => ({ ...payment, status: paymentStatus(payment, today) })), page);
     }, "?status=paymentPlanned&method=transfer&order=deadlineAscending"),
-  read("warehouse", stockRoles, "List stock quantity, minimum and status. Filter by role-specific view and order. Pass id for one product and its paginated movements, filtered by kind and order.",
+  read("warehouse/factories", stockRoles, "List named factories. Use the factory id to filter stock and exports.",
+    async ({ query }) => {
+      const page = pageNumber(query);
+      return pageOf(await cursorPage(factories().find({}, { projection: { name: 1, revision: 1 } }).sort({ name: 1, _id: 1 }), page), page);
+    }),
+  read("warehouse", stockRoles, "List stock quantity, minimum and status. Filter by factory, role-specific view and order. Pass id for one product and its paginated movements, filtered by kind and order.",
     async ({ query, account, locale }) => {
       const page = pageNumber(query);
       if (query.id) {
@@ -136,7 +142,8 @@ export const reads: readonly Endpoint[] = [
         const rows = visibleMovements(movements, movementQuery(query));
         return { ...product, status: stockStatus(product), movements: pageOf(rows.slice((page - 1) * pageSize, page * pageSize + 1), page) };
       }
-      const rows = warehouseRows(await getProducts(), locale, warehouseView(account.role, query.view), tableOrder(warehouseOrders, query.order));
+      if (query.factory) nonNull(await factories().findOne({ _id: query.factory }, { projection: { _id: 1 } }));
+      const rows = warehouseRows(await getProducts(query.factory || (query.stock === "unassigned" ? null : undefined)), locale, warehouseView(account.role, query.view), tableOrder(warehouseOrders, query.order));
       return pageOf(rows.slice((page - 1) * pageSize, page * pageSize + 1).map(row => ({ ...row, status: stockStatus(row) })), page);
     }, "?view=lowStock&order=status"),
   read("warehouse/overview", warehousemen, "Get stock counts and receipt/issue quantities grouped by day and unit for seven business-calendar dates.",
@@ -211,7 +218,7 @@ export const reads: readonly Endpoint[] = [
       return debtExport(request);
     }, "?creditor=Supplier&status=debtUnpaid"),
   read("future-payments/export", financeRoles, "Download matching payment plans. Filters match the plans list.", ({ request }) => paymentExport(request), "?status=paymentPlanned"),
-  read("warehouse/export", stockRoles, "Download filtered inventory for your role.", ({ request }) => warehouseExport(request), "?order=status"),
+  read("warehouse/export", stockRoles, "Download filtered inventory for your role. Pass factory for one factory, or stock=unassigned for legacy stock.", ({ request }) => warehouseExport(request), "?order=status"),
   read("warehouse/movements/export", stockRoles, "Download movements for a product. Require id; supports kind and order.",
     async ({ request, query }) => {
       const id = recordId(query);

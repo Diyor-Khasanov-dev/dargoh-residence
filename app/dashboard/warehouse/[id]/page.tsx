@@ -12,7 +12,8 @@ import { getLocale } from "@/lib/locale";
 import { formatQuantity } from "@/lib/quantity";
 import { messages } from "@/lib/messages";
 import { getProduct, requireWarehouseAccess } from "@/lib/warehouse-data";
-import { isWarehouseId, movementKinds, movementOrders, movementQuery, productUrl, stockStatus, visibleMovements, warehousePath } from "@/lib/warehouse";
+import { factories } from "@/lib/warehouse-factories";
+import { factoryUrl, isWarehouseId, movementKinds, movementOrders, movementQuery, productUrl, stockStatus, visibleMovements } from "@/lib/warehouse";
 import { MovementForm, ProductForm, StockDelete, StockMinimumForm } from "../forms";
 
 const pageSize = 25;
@@ -30,6 +31,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const product = await getProduct(id);
   if (!product) notFound();
   const t = messages[locale];
+  const factory = product.factoryId ? await factories().findOne({ _id: product.factoryId }) : null;
   const numberLocale = locale === "ru" ? "ru-RU" : "uz-Latn-UZ";
   const unit = product.unit ?? "pieces";
   const quantity = (value: number) => `${formatQuantity(value, unit, numberLocale)} ${t[unit]}`;
@@ -59,7 +61,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 
   return (
     <section aria-labelledby="product-heading">
-      <Link href={warehousePath} className="text-link">{t.warehouse}</Link>
+      <Link href={factoryUrl(product.factoryId)} className="text-link">{factory?.name ?? t.warehouse}</Link>
       <header className="dashboard-heading workers-heading">
         <div><h1 id="product-heading">{product.name}</h1></div>
         {canSetMinimum && <Link id="stock-minimum-trigger" href={url("minimum", page)} scroll={false}
@@ -153,7 +155,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                 </div>
               )}
             </>
-          ) : <MovementForm locale={locale} id={randomUUID()} product={details} closeUrl={closeUrl} />}
+          ) : <MovementForm locale={locale} id={randomUUID()} factoryId={product.factoryId} product={details} closeUrl={closeUrl} />}
         </RouteDialog>
       )}
     </section>

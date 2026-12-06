@@ -5,7 +5,8 @@ import { MongoServerError, type ClientSession } from "mongodb";
 import { databaseTransaction } from "./database";
 import type { MessageKey } from "./messages";
 import { stockQuantity, units, type Unit } from "./quantity";
-import { inventoryQuantity, type Movement } from "./warehouse";
+import { inventoryQuantity, scopedProductKey, type Movement } from "./warehouse";
+import { factories } from "./warehouse-factories";
 import { ensureProductIndex, warehouseProducts } from "./warehouse-data";
 
 // Two transactions can both try to create the first receipt for the same product.
@@ -20,18 +21,24 @@ export async function stockTransaction<T>(work: (session: ClientSession) => Prom
   }
 }
 
-export async function appendStock(name: { name: string; nameKey: string }, unit: Unit, movement: Movement, session: ClientSession, factor = "", targetUnit = ""):
+export async function appendStock(name: { name: string; nameKey: string }, unit: Unit, movement: Movement, session: ClientSession, factor = "", targetUnit = "", factoryId?: string):
   Promise<{ error: MessageKey } | { productId: string; added: boolean; created: boolean; name: string }> {
   const products = warehouseProducts();
-  const product = await products.findOne({ nameKey: name.nameKey }, { session });
+  const nameKey = scopedProductKey(name.nameKey, factoryId);
+  const product = await products.findOne({ nameKey }, { session });
   if (!product) {
     if (movement.kind === "issue") return { error: "unknownStockProduct" };
     const stockUnit = factor ? units.find((candidate) => candidate === targetUnit) : unit;
     if (!stockUnit) return { error: "unitMismatch" };
     const normalized = stockQuantity(movement.quantity, unit, stockUnit, factor, targetUnit);
     if ("error" in normalized) return normalized;
+    if (factoryId) {
+      // Serialize first receipts against deletion of an empty factory.
+      const factory = await factories().updateOne({ _id: factoryId }, { $inc: { stockVersion: 1 } }, { session });
+      if (!factory.matchedCount) return { error: "warehouseChanged" };
+    }
     const { insertedId } = await products.insertOne({
-      _id: randomUUID(), ...name, unit: stockUnit, quantity: normalized.quantity,
+      _id: randomUUID(), name: name.name, nameKey, ...(factoryId ? { factoryId } : {}), unit: stockUnit, quantity: normalized.quantity,
       revision: 0, movements: [{ ...movement, ...normalized }],
     }, { session });
     return { productId: insertedId, added: true, created: true, name: name.name };

@@ -17,12 +17,13 @@ import { activeDebt, debts } from "@/lib/debt-data";
 import { debtsPath } from "@/lib/debts";
 import { editablePayments, futurePayments } from "@/lib/future-payment-data";
 import { futurePaymentsPath } from "@/lib/future-payments";
+import { factories } from "@/lib/warehouse-factories";
 import { requireDirector } from "@/lib/worker-data";
 
 type RequestState = { error?: MessageKey; submitted?: boolean };
 
 export async function requestApproval(target: ApprovalTarget): Promise<RequestState> {
-  if (!target || !["finance", "supply", "product", "movement", "request", "debt", "futurePayment"].includes(target.scope) ||
+  if (!target || !["finance", "supply", "product", "movement", "request", "debt", "futurePayment", "factory"].includes(target.scope) ||
     !["edit", "delete"].includes(target.operation) || !isWarehouseId(target.id) ||
     !Number.isSafeInteger(target.revision) || target.revision < 0) return { error: "checkFields" };
 
@@ -51,6 +52,11 @@ export async function requestApproval(target: ApprovalTarget): Promise<RequestSt
       const request = await warehouseRequests().findOne({ _id: target.id, revision: target.revision, ...activeRequest, ...unassignedRequest },
         { projection: { product: 1 } });
       title = request?.product;
+    } else if (target.scope === "factory") {
+      const factory = await factories().findOne({ _id: target.id, revision: target.revision }, { projection: { name: 1 } });
+      if (factory && (target.operation === "edit" || !await warehouseProducts().findOne({ factoryId: target.id }, { projection: { _id: 1 } }))) {
+        title = factory.name;
+      }
     } else {
       const id = target.scope === "product" ? target.id : target.productId;
       if (!id || !isWarehouseId(id)) return { error: "checkFields" };
@@ -58,9 +64,13 @@ export async function requestApproval(target: ApprovalTarget): Promise<RequestSt
         _id: id, revision: target.revision,
         ...(target.scope === "movement" ? { "movements.id": target.id } : {}),
         ...(target.scope === "product" && target.operation === "delete" ? { movements: { $size: 0 } } : {}),
-      }, { projection: { name: 1, unit: 1, ...(target.scope === "movement" ? { movements: { $elemMatch: { id: target.id } } } : {}) } });
+      }, { projection: { name: 1, factoryId: 1, unit: 1, ...(target.scope === "movement" ? { movements: { $elemMatch: { id: target.id } } } : {}) } });
       const movement = product?.movements?.[0];
-      title = product && !movement?.supplyId ? (movement ? `${product.name} · ${movement.day} · ${quantityField(movement.quantity, product.unit)}` : product.name) : undefined;
+      if (product && !movement?.supplyId) {
+        const factory = product.factoryId ? await factories().findOne({ _id: product.factoryId }, { projection: { name: 1 } }) : null;
+        title = [factory?.name, product.name, ...(movement ? [movement.day, quantityField(movement.quantity, product.unit)] : [])]
+          .filter(Boolean).join(" · ");
+      }
     }
     if (!title) return { error: "approvalStale" };
 

@@ -73,12 +73,12 @@ export function StockMinimumForm({ locale, product, page, closeUrl }: {
   );
 }
 
-type MovementFormProps = { locale: Locale; id: string; closeUrl: string } & (
+type MovementFormProps = { locale: Locale; id: string; closeUrl: string; factoryId?: string } & (
   | { product: Details; movement: EditableMovement; page: number; suggestedProducts?: never }
   | { product?: Details; movement?: undefined; page?: undefined; suggestedProducts?: { name: string; unit?: Unit }[] }
 );
 
-export function MovementForm({ locale, id, closeUrl, product, movement, page, suggestedProducts }: MovementFormProps) {
+export function MovementForm({ locale, id, closeUrl, product, movement, page, suggestedProducts, factoryId }: MovementFormProps) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(movement ? changeMovement : createMovement, {});
   const [name, setName] = useState(product?.name ?? "");
@@ -104,6 +104,7 @@ export function MovementForm({ locale, id, closeUrl, product, movement, page, su
   return (
     <form action={action} onSubmit={submit} className="account-panel worker-form" aria-busy={pending}>
       {movement && product && <TargetFields id={product._id} revision={product.revision} page={page} />}
+      {factoryId && <input type="hidden" name="factoryId" value={factoryId} />}
       <input type="hidden" name="movementId" value={movementId} />
       {movement && <input type="hidden" name="operation" value="update" />}
       <div className="setting-row">

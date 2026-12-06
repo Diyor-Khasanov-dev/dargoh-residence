@@ -44,7 +44,8 @@ export type Movement = {
 export type Product = {
   _id: string;
   name: string;
-  nameKey: string;
+  nameKey: string | { factoryId: string; product: string };
+  factoryId?: string;
   unit?: Unit;
   threshold?: number;
   quantity: number;
@@ -52,7 +53,7 @@ export type Product = {
   movements: Movement[];
 };
 
-export type ProductSummary = Pick<Product, "_id" | "name" | "threshold" | "quantity" | "unit">;
+export type ProductSummary = Pick<Product, "_id" | "name" | "threshold" | "quantity" | "factoryId" | "unit">;
 
 export const warehouseViews = ["products", "lowStock", "outOfStock"] as const;
 export type WarehouseView = typeof warehouseViews[number];
@@ -108,4 +109,12 @@ export function inventoryQuantity(movements: Movement[]) {
 export function productName(value: string) {
   const name = value.trim().replace(/\s+/gu, " ");
   return name && name.length <= 120 ? { name, nameKey: name.normalize("NFKC").toLowerCase() } : null;
+}
+
+export function scopedProductKey(product: string, factoryId?: string): Product["nameKey"] {
+  return factoryId ? { factoryId, product } : product;
+}
+
+export function factoryUrl(factoryId?: string) {
+  return factoryId ? `${warehousePath}?factory=${encodeURIComponent(factoryId)}` : warehousePath;
 }

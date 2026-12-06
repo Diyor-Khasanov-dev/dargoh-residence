@@ -51,7 +51,7 @@ async function login(request: Request) {
   return json({ accessToken, tokenType: "Bearer", expiresIn: sessionLifetime });
 }
 
-const conflicts = new Set(["approvalRequired", "approvalStale", "workerChanged", "financeChanged", "warehouseChanged", "paymentChanged", "profileConflict", "duplicateUsername", "duplicateProduct", "excelDuplicate", "negativeStock"]);
+const conflicts = new Set(["approvalRequired", "approvalStale", "workerChanged", "financeChanged", "warehouseChanged", "paymentChanged", "profileConflict", "duplicateUsername", "duplicateProduct", "duplicateFactory", "factoryEmpty", "excelDuplicate", "negativeStock"]);
 const unavailable = new Set(["saveError", "excelUnavailable", "invoiceUploadFailed"]);
 
 export async function handleApi(request: Request, path: string) {
