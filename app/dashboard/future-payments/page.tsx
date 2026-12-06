@@ -4,6 +4,8 @@ import { CalendarClock, Download, Plus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RouteDialog } from "@/app/ui/route-dialog";
+import { approvalStatus } from "@/lib/approval-data";
+import type { ApprovalTarget } from "@/lib/approvals";
 import { activePayments, findPayments, futurePayments } from "@/lib/future-payment-data";
 import { financeMoney } from "@/lib/finance";
 import { requireFinance } from "@/lib/finance-data";
@@ -12,6 +14,7 @@ import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { isWarehouseId } from "@/lib/warehouse";
 import { employmentToday } from "@/lib/workers";
+import { ApprovalGate } from "../approvals/approval-gate";
 import { PaymentFilters, PaymentForm, PaymentManagement } from "./forms";
 
 export async function generateMetadata() {
@@ -39,6 +42,11 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
   ]);
   const canManage = accountant && payment?.owner === actor._id && !payment.postedToFinance;
   if (selection && !adding && (!payment || (mode !== "view" && !canManage) || (mode === "register" && payment.registeredDate))) redirect(listUrl);
+
+  const target: ApprovalTarget | undefined = payment && canManage && (mode === "edit" || mode === "delete")
+    ? { scope: "futurePayment", id: payment._id, revision: payment.revision, operation: mode }
+    : undefined;
+  const approval = target ? await approvalStatus(actor._id, target) : undefined;
 
   const numericLocale = locale === "ru" ? "ru-RU" : "uz-Latn-UZ";
   const money = financeMoney(numericLocale);
@@ -111,10 +119,19 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
             {!payment.registeredDate && <Link href={paymentUrl(query, `register-${payment._id}`)} replace scroll={false} className="button-link button-primary">{t.paymentRegister}</Link>}
           </div>}
         </>}
-        {payment && canManage && mode === "edit" && <PaymentForm id={payment._id} query={query} today={today} locale={locale} closeUrl={detailUrl}
-          payment={{ purpose: payment.purpose, payee: payment.payee, category: payment.category, dueDate: payment.dueDate, amount: payment.amount.toString(), revision: payment.revision, method: payment.method }} />}
-        {payment && canManage && (mode === "delete" || mode === "register") &&
-          <PaymentManagement id={payment._id} revision={payment.revision} operation={mode} plannedMethod={payment.method} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
+        {payment && target && <>
+          <ApprovalGate key={`${mode}-${payment.revision}`} status={approval} target={target} locale={locale}>
+            {target.operation === "edit"
+              ? <PaymentForm id={payment._id} query={query} today={today} locale={locale} closeUrl={detailUrl}
+                  payment={{ purpose: payment.purpose, payee: payment.payee, category: payment.category, dueDate: payment.dueDate, amount: payment.amount.toString(), revision: payment.revision, method: payment.method }} />
+              : <PaymentManagement id={payment._id} revision={payment.revision} operation="delete" query={query} today={today} locale={locale} closeUrl={detailUrl} />}
+          </ApprovalGate>
+          {approval !== "approved" && <div className="account-actions">
+            <Link href={detailUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
+          </div>}
+        </>}
+        {payment && canManage && mode === "register" && <PaymentManagement id={payment._id} revision={payment.revision}
+          operation="register" plannedMethod={payment.method} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
       </RouteDialog>}
     </section>
   );

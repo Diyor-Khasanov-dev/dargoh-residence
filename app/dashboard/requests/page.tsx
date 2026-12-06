@@ -9,7 +9,7 @@ import { approvalStatus } from "@/lib/approval-data";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { formatQuantity } from "@/lib/quantity";
-import { activeRequest, findRequests, warehouseRequests } from "@/lib/request-data";
+import { findRequest, findRequests } from "@/lib/request-data";
 import { getSession } from "@/lib/session";
 import { isWarehouseId } from "@/lib/warehouse";
 import { requestOrders, requestsPath } from "@/lib/warehouse-requests";
@@ -33,10 +33,9 @@ export default async function RequestsPage({ searchParams }: PageProps<"/dashboa
   const order = tableOrder(requestOrders, params.order);
   const url = (page: number, selection?: string) => tableUrl(requestsPath, { order, page, request: selection });
   const closeUrl = url(page);
-  const records = warehouseRequests();
   const [entries, selected] = await Promise.all([
     findRequests(order).skip((page - 1) * size).limit(size + 1).toArray(),
-    selection && isWarehouseId(selection) ? records.findOne({ _id: selection, ...activeRequest }) : null,
+    selection && isWarehouseId(selection) ? findRequest(selection) : null,
   ]);
   if (selection && !adding && !selected) redirect(closeUrl);
   const editTarget = canEdit && selected ? { scope: "request" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
@@ -47,7 +46,7 @@ export default async function RequestsPage({ searchParams }: PageProps<"/dashboa
   ]);
   const numberLocale = locale === "ru" ? "ru-RU" : "uz-Latn-UZ";
   const date = new Intl.DateTimeFormat(numberLocale, { dateStyle: "medium", timeZone: "Asia/Tashkent" });
-  const labels = [t.productName, t.quantity, t.stockDestination, t.date];
+  const labels = [t.productName, t.quantity, t.date];
   const amount = ({ quantity, unit }: Pick<NonNullable<typeof selected>, "quantity" | "unit">) =>
     `${formatQuantity(quantity, unit, numberLocale)} ${t[unit]}`;
 
@@ -72,9 +71,6 @@ export default async function RequestsPage({ searchParams }: PageProps<"/dashboa
               <th scope="row" role="rowheader"><Link id={`request-${entry._id}`}
                 className="worker-name-link" href={url(page, entry._id)} scroll={false}>{entry.product}</Link></th>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.quantity}</span>{amount(entry)}</td>
-              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.stockDestination}</span>{entry.destination.recipient}
-                <small className="field-help finance-entry-rate">{t.destinationBlock} {entry.destination.block} · {t.destinationFloor} {entry.destination.floor}</small>
-              </td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{date.format(entry.createdAt)}</td>
             </tr>
           ))}</tbody>
@@ -89,16 +85,14 @@ export default async function RequestsPage({ searchParams }: PageProps<"/dashboa
         closeLabel={t.close} closeUrl={closeUrl} queryParam="request" triggerId={`request-${selection}`} fallbackTriggerId="requests-heading">
         {selected ? <>
           <dl className="account-summary request-summary">
-            {[[t.quantity, amount(selected)], [t.destinationBlock, selected.destination.block],
-              [t.destinationFloor, selected.destination.floor], [t.destinationRecipient, selected.destination.recipient],
-              [t.date, date.format(selected.createdAt)], [t.requestCreatedBy, selected.creatorName ?? t.warehouseman],
+            {[[t.quantity, amount(selected)], [t.date, date.format(selected.createdAt)], [t.requestCreatedBy, selected.creatorName ?? t.warehouseman],
               ...(selected.note ? [[t.requestNote, selected.note]] : [])].map(([label, value]) =>
               <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
           {editTarget && deleteTarget && <>
             <ApprovalGate key={`edit-${selected.revision}`} status={editApproval} target={editTarget} locale={locale}>
               <RequestForm id={selected._id} page={page} locale={locale} closeUrl={closeUrl}
-                request={{ product: selected.product, unit: selected.unit, quantity: selected.quantity, destination: selected.destination,
+                request={{ product: selected.product, unit: selected.unit, quantity: selected.quantity,
                   note: selected.note, revision: selected.revision }} />
             </ApprovalGate>
             <ApprovalGate key={`delete-${selected.revision}`} status={deleteApproval} target={deleteTarget} locale={locale}>

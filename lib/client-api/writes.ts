@@ -32,7 +32,7 @@ const money = { amount: "150000.00", date: "2026-12-05", method: "cash" };
 async function submitApproval({ request, account }: ApiInput) {
   const data = await readJson(request);
   const roleByScope = new Map<unknown, readonly ("accountant" | "supplier" | "warehouseman")[]>([
-    ["finance", accountants], ["debt", accountants], ["supply", suppliers],
+    ["finance", accountants], ["debt", accountants], ["futurePayment", accountants], ["supply", suppliers],
     ["movement", warehousemen], ["product", warehousemen], ["request", warehousemen],
   ]);
   const roles = roleByScope.get(data.scope);
@@ -57,11 +57,11 @@ export const writes: readonly Endpoint[] = [
   write("debts/pay", accountants, "Post a payment as a finance expense. Use a new paymentId for each payment and reuse it on retry. Excess remains visible as overpayment.",
     JSON.stringify({ id, paymentId: "22222222-2222-4222-8222-222222222222", ...money }), f => payDebt({}, f)),
   write("debts/delete", accountants, "Archive a debt with approval. Posted payments remain in Finance.", reference, f => deleteDebt({}, f)),
-  write("future-payments/save", accountants, "Schedule a payment or update an owned, unregistered payment by including revision.",
+  write("future-payments/save", accountants, "Schedule a payment. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
     JSON.stringify({ id, purpose: "Rent", payee: "Landlord", category: "Rent", dueDate: "2026-12-10", amount: money.amount, method: "transfer" }), f => saveFuturePayment(paymentQuery, {}, f)),
   write("future-payments/register", accountants, "Register an owned payment and atomically post the expense.",
     JSON.stringify({ id, revision: 0, registeredDate: money.date, method: "transfer" }), f => manageFuturePayment(paymentQuery, "register", {}, f)),
-  write("future-payments/delete", accountants, "Delete an owned payment before it is registered.", reference, f => manageFuturePayment(paymentQuery, "delete", {}, f)),
+  write("future-payments/delete", accountants, "Delete an owned payment before it is posted to Finance. Requires director approval.", reference, f => manageFuturePayment(paymentQuery, "delete", {}, f)),
   write("warehouse/movements/create", warehousemen, "Receive or issue stock. Issues require block, floor and recipient. Use conversionUnit and factor when entering a different unit from stock.",
     JSON.stringify({ movementId: id, name: "Cement", kind: "issue", unit: "kg", quantity: "25.5", ...destination }), f => createMovement({}, f)),
   write("warehouse/movements/change", warehousemen, "Update or remove a movement with approval. Use the enclosing product id and revision. An update includes kind, unit, quantity and any required destination or conversion.",
@@ -71,7 +71,7 @@ export const writes: readonly Endpoint[] = [
   write("warehouse/products/minimum", directors, "Set the minimum in the product's unit. Pass the previous stored threshold, or an empty string if unset.",
     JSON.stringify({ id, previousMinimum: "", threshold: "5" }), f => saveStockMinimum({}, f)),
   write("requests/save", warehousemen, "Create a request. Include revision to edit with approval. A request does not modify stock.",
-    JSON.stringify({ id, product: "Cement", unit: "kg", quantity: "25", ...destination, note: "For repairs" }), f => saveRequest({}, f)),
+    JSON.stringify({ id, product: "Cement", unit: "kg", quantity: "25", note: "For repairs" }), f => saveRequest({}, f)),
   write("requests/delete", warehousemen, "Delete a warehouse request with approval.", reference, f => deleteRequest({}, f)),
   write("supply/save", suppliers, "Create a supply expense and attach a JPEG, PNG or WebP up to 4 MiB. Send the assigned warehouseman's id as recipient. Editing with revision requires approval and may keep the existing invoice.",
     `multipart/form-data: id=${id}, date=${money.date}, product=Cement, unit=kg, quantity=25, price=2500, from=Merchant, recipient=<worker-id>, invoice=@invoice.jpg`, f => saveSupply({}, f), "invoice"),
@@ -88,7 +88,7 @@ export const writes: readonly Endpoint[] = [
       if (value !== "" && (typeof value !== "string" || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) throw new ApiError(400, "checkFields");
       return updateProfile(value === "" ? null : Number(value), {}, f);
     }),
-  { method: "POST", path: "approvals/request", roles: staff, description: "Request permission for your role's edit or delete. Scope is finance, debt, supply, request, product, or movement. For movement include productId and use the product revision.",
+  { method: "POST", path: "approvals/request", roles: staff, description: "Request permission for your role's edit or delete. Scope is finance, debt, supply, request, product, movement, or futurePayment. For movement include productId and use the product revision.",
     example: JSON.stringify({ scope: "finance", id, revision: 0, operation: "edit" }), run: submitApproval },
   write("approvals/decide", directors, "Approve or reject a pending request. Use the opaque _id returned by the approvals list.",
     JSON.stringify({ id: "<approval-id>", decision: "approved" }), async f => {
