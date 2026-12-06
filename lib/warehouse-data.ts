@@ -32,8 +32,20 @@ export function ensureProductIndex() {
   return index;
 }
 
-export function getProducts(factoryId?: string | null) {
+export function getProducts(factoryId?: string | null, withMovementTotals = false) {
   const filter = factoryId === undefined ? {} : factoryId === null ? { factoryId: { $exists: false } } : { factoryId };
+  if (withMovementTotals) {
+    const sum = (kind: MovementKind) => ({
+      $sum: { $map: { input: { $ifNull: ["$movements", []] }, as: "movement",
+        in: { $cond: [{ $eq: ["$$movement.kind", kind] }, "$$movement.quantity", 0] },
+      } },
+    });
+    return warehouseProducts().aggregate<ProductSummary>([
+      { $match: filter }, { $project: {
+        name: 1, unit: 1, threshold: 1, quantity: 1, factoryId: 1, received: sum("receipt"), issued: sum("issue"),
+      } },
+    ]).toArray();
+  }
   return warehouseProducts().find<ProductSummary>(filter, {
     projection: { name: 1, unit: 1, threshold: 1, quantity: 1, factoryId: 1 },
   }).toArray();
@@ -78,4 +90,34 @@ export async function getStockUnits(nameKeys: string[]) {
     projection: { nameKey: 1, unit: 1 },
   }).toArray();
   return new Map(products.map(({ nameKey, unit }) => [nameKey, unit ?? "pieces"] as const));
+}
+
+export type WarehouseLedgerRow = Pick<Product, "name" | "unit" | "factoryId"> & {
+  _id: string;
+  movement: Pick<Movement, "id" | "createdAt" | "kind" | "quantity" | "destination" | "entered">;
+  balance: number;
+};
+
+export function warehouseLedger(query: { factory?: string; kind?: MovementKind; order?: "oldest" | "newest" }, page?: { skip: number; limit: number }) {
+  const direction = query.order === "oldest" ? 1 : -1;
+  return warehouseProducts().aggregate<WarehouseLedgerRow>([
+    ...(query.factory ? [{ $match: { factoryId: query.factory } }] : []),
+    { $unwind: { path: "$movements", includeArrayIndex: "position" } },
+    { $setWindowFields: {
+      partitionBy: "$_id",
+      sortBy: { position: 1 },
+      output: { balance: {
+        $sum: { $cond: [{ $eq: ["$movements.kind", "issue"] }, { $multiply: [-1, "$movements.quantity"] }, "$movements.quantity"] },
+        window: { documents: ["unbounded", "current"] },
+      } },
+    } },
+    ...(query.kind ? [{ $match: { "movements.kind": query.kind } }] : []),
+    { $sort: { "movements.createdAt": direction, _id: direction, position: direction } },
+    ...(page ? [{ $skip: page.skip }, { $limit: page.limit }] : []),
+    { $project: {
+      name: 1, unit: 1, factoryId: 1, balance: 1,
+      movement: { id: "$movements.id", createdAt: "$movements.createdAt", kind: "$movements.kind",
+        quantity: "$movements.quantity", destination: "$movements.destination", entered: "$movements.entered" },
+    } },
+  ], { allowDiskUse: true });
 }

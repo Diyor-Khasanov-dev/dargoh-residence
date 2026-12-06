@@ -53,7 +53,7 @@ export type Product = {
   movements: Movement[];
 };
 
-export type ProductSummary = Pick<Product, "_id" | "name" | "threshold" | "quantity" | "factoryId" | "unit">;
+export type ProductSummary = Pick<Product, "_id" | "name" | "threshold" | "quantity" | "factoryId" | "unit"> & { received?: number; issued?: number };
 
 export const warehouseViews = ["products", "lowStock", "outOfStock"] as const;
 export type WarehouseView = typeof warehouseViews[number];
@@ -71,7 +71,11 @@ export function movementQuery(params: { order?: unknown; kind?: unknown }) {
 }
 
 export function visibleMovements<T extends Pick<Movement, "kind" | "quantity" | "createdAt">>(movements: T[], query: ReturnType<typeof movementQuery>) {
-  const rows = movements.filter((movement) => !query.kind || movement.kind === query.kind).reverse();
+  let balance = 0;
+  const rows = movements.map(movement => {
+    balance += movement.kind === "receipt" ? movement.quantity : -movement.quantity;
+    return { ...movement, balance };
+  }).filter(movement => !query.kind || movement.kind === query.kind).reverse();
   if (query.order === "largest") return rows.sort((a, b) => b.quantity - a.quantity);
   if (query.order === "smallest") return rows.sort((a, b) => a.quantity - b.quantity);
   return rows.sort((a, b) => query.order === "oldest"

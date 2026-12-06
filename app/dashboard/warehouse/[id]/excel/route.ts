@@ -17,12 +17,14 @@ export async function GET(request: Request, { params }: RouteContext<"/dashboard
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tashkent" });
   const entries = visibleMovements(product.movements, movementQuery(Object.fromEntries(new URL(request.url).searchParams)));
   return tableWorkbook(request, "dargoh-warehouse-movements", t.stockMovement, [
-    { header: t.productName, width: 32 }, { header: t.movementKind, width: 16 }, { header: t.date, width: 16 },
-    { header: t.quantity, width: 18 }, { header: t.unit, width: 18 }, { header: t.destinationRecipient, width: 28 },
+    { header: "№", width: 8 }, { header: t.productName, width: 32 }, { header: t.date, width: 16 },
+    ...[t.receipt, t.issue, t.balance].map(header => ({ header, width: 18 })), { header: t.unit, width: 18 }, { header: t.destinationRecipient, width: 28 },
     { header: t.destinationBlock, width: 15 }, { header: t.destinationFloor, width: 15 },
     { header: t.conversionFactor, width: 24 },
-  ], workbookRows(entries, (entry) => [
-    product.name, t[entry.kind], date.format(entry.createdAt), (entry.kind === "issue" ? -1 : 1) * entry.quantity / unitScale(unit), t[unit],
+  ], workbookRows(entries.entries(), ([index, entry]) => [
+    index + 1, product.name, date.format(entry.createdAt),
+    entry.kind === "receipt" ? entry.quantity / unitScale(unit) : null,
+    entry.kind === "issue" ? entry.quantity / unitScale(unit) : null, entry.balance / unitScale(unit), t[unit],
     entry.destination?.recipient, entry.destination?.block, entry.destination?.floor,
     entry.entered ? `${entry.entered.quantity / unitScale(entry.entered.unit)} ${t[entry.entered.unit]} × ${entry.entered.factor}` : "",
   ]));

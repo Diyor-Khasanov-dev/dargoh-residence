@@ -98,21 +98,27 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <div className="records-table-wrap" role="region" aria-label={t.stockMovement} tabIndex={0}>
             <table className="records-table" role="table">
               <thead role="rowgroup"><tr role="row">
-                {[t.movementKind, t.date, t.quantity, t.stockDestination].map((title) => <th key={title} scope="col" role="columnheader">{title}</th>)}
+                {["№", t.productName, t.date, t.receipt, t.issue, t.balance, t.stockDestination].map((title) => <th key={title} scope="col" role="columnheader">{title}</th>)}
               </tr></thead>
               <tbody role="rowgroup">
-                {visible.map((item) => (
+                {visible.map((item, index) => (
                   <tr key={item.id} role="row">
+                    <td role="cell" className="ledger-number"><span className="record-mobile-label" aria-hidden="true">№</span>{(page - 1) * pageSize + index + 1}</td>
                     <th scope="row" role="rowheader">{canEdit && !item.supplyId ? <Link id={`movement-${item.id}`} href={url(item.id, page)} scroll={false} className="worker-name-link">
-                      <span className="worker-name">{t[item.kind]}</span><ChevronRight size={15} aria-hidden="true" />
-                    </Link> : t[item.kind]} {item.supplyId && <small className="field-help">{t.supply}</small>}</th>
+                      <span className="worker-name">{product.name}</span><ChevronRight size={15} aria-hidden="true" />
+                    </Link> : product.name} {item.supplyId && <small className="field-help">{t.supply}</small>}</th>
                     <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{date.format(item.createdAt)}</td>
-                    <td role="cell">
-                      <span className="record-mobile-label" aria-hidden="true">{t.quantity}</span>{item.kind === "receipt" ? "+" : "−"}{quantity(item.quantity)}
-                      {item.entered && <small className="field-help finance-entry-rate">
-                        {formatQuantity(item.entered.quantity, item.entered.unit, numberLocale)} {t[item.entered.unit]} × {item.entered.factor}
-                      </small>}
-                    </td>
+                    {movementKinds.map(kind => (
+                      <td key={kind} role="cell" className="ledger-amount" data-empty={item.kind !== kind}>
+                        {item.kind === kind && <>
+                          <span className="record-mobile-label" aria-hidden="true">{t[kind]}</span>{quantity(item.quantity)}
+                          {item.entered && <small className="field-help finance-entry-rate">
+                            {formatQuantity(item.entered.quantity, item.entered.unit, numberLocale)} {t[item.entered.unit]} × {item.entered.factor}
+                          </small>}
+                        </>}
+                      </td>
+                    ))}
+                    <td role="cell" className="ledger-amount"><span className="record-mobile-label" aria-hidden="true">{t.balance}</span>{quantity(item.balance)}</td>
                     <td role="cell">
                       <span className="record-mobile-label" aria-hidden="true">{t.stockDestination}</span>
                       {item.destination ? <>{item.destination.recipient}<small className="field-help finance-entry-rate">

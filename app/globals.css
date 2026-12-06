@@ -1196,3 +1196,12 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
     86% { transform: rotate(-3deg); }
   }
 }
+
+.ledger-number, .ledger-amount { font-variant-numeric: tabular-nums; }
+.ledger-number { width: 3.25rem; color: var(--muted); }
+
+@container dashboard (width < 49rem) {
+  .records-table td.ledger-amount { grid-column: auto; }
+  .records-table td.ledger-amount[data-empty="true"] { display: none; }
+  .records-table tbody tr:has(.ledger-number) > th { grid-row: 1; }
+}
