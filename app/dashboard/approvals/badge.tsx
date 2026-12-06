@@ -5,7 +5,7 @@ import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function ApprovalBadge({ id, label, endpoint = "/api/approval-count", bell = false }: { id: string; label: string; endpoint?: string; bell?: boolean }) {
-  const [{ count, rings }, setBadge] = useState({ count: 0, rings: 0 });
+  const [count, setCount] = useState(0);
   const path = usePathname();
   useEffect(() => {
     const controller = new AbortController();
@@ -15,7 +15,7 @@ export function ApprovalBadge({ id, label, endpoint = "/api/approval-count", bel
         if (!response.ok) return;
         const { count: next } = await response.json();
         if (!controller.signal.aborted && Number.isSafeInteger(next) && next >= 0) {
-          setBadge(current => ({ count: next, rings: current.rings + Number(next > current.count) }));
+          setCount(next);
         }
       } catch {
         // A later poll can recover from a transient network error.
@@ -31,7 +31,7 @@ export function ApprovalBadge({ id, label, endpoint = "/api/approval-count", bel
     <span className="sr-only">{label} </span>{count > 99 ? "99+" : count}
   </span> : null;
   return bell ? <>
-    <span key={rings} className="notification-bell" data-ring={rings > 0 && count > 0} aria-hidden="true"><Bell size={19} /></span>
+    <span className="notification-bell" data-ring={count > 0} aria-hidden="true"><Bell size={19} /></span>
     {badge}
   </> : badge;
 }
