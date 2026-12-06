@@ -32,9 +32,10 @@ export function ensureProductIndex() {
   return index;
 }
 
-export function getProducts() {
-  return warehouseProducts().find<ProductSummary>({}, {
-    projection: { name: 1, unit: 1, threshold: 1, quantity: 1 },
+export function getProducts(factoryId?: string | null) {
+  const filter = factoryId === undefined ? {} : factoryId === null ? { factoryId: { $exists: false } } : { factoryId };
+  return warehouseProducts().find<ProductSummary>(filter, {
+    projection: { name: 1, unit: 1, threshold: 1, quantity: 1, factoryId: 1 },
   }).toArray();
 }
 
@@ -56,7 +57,7 @@ type ProductDetails = ProductSummary & {
 export function getProduct(id: string) {
   return warehouseProducts().findOne<ProductDetails>({ _id: id }, {
     projection: {
-      name: 1, unit: 1, revision: 1, threshold: 1, quantity: 1,
+      name: 1, unit: 1, revision: 1, threshold: 1, quantity: 1, factoryId: 1,
       "movements.id": 1, "movements.kind": 1, "movements.quantity": 1, "movements.createdAt": 1, "movements.supplyId": 1, "movements.destination": 1, "movements.entered": 1,
     },
   });
@@ -73,7 +74,7 @@ export function getMovementCounts(start: string, end: string) {
 }
 
 export async function getStockUnits(nameKeys: string[]) {
-  const products = await warehouseProducts().find<Pick<Product, "nameKey" | "unit">>({ nameKey: { $in: nameKeys } }, {
+  const products = await warehouseProducts().find<{ nameKey: string; unit?: Unit }>({ nameKey: { $in: nameKeys } }, {
     projection: { nameKey: 1, unit: 1 },
   }).toArray();
   return new Map(products.map(({ nameKey, unit }) => [nameKey, unit ?? "pieces"] as const));

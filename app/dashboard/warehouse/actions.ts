@@ -9,7 +9,7 @@ import { parseQuantity, stockQuantity, units } from "@/lib/quantity";
 import type { MessageKey } from "@/lib/messages";
 import { ensureProductIndex, requireWarehouseman, warehouseProducts } from "@/lib/warehouse-data";
 import { appendStock, stockTransaction } from "@/lib/stock-write";
-import { inventoryQuantity, isWarehouseId, movementKinds, productName, productUrl, stockDestination, warehousePath } from "@/lib/warehouse";
+import { factoryUrl, inventoryQuantity, isWarehouseId, movementKinds, productName, productUrl, scopedProductKey, stockDestination, warehousePath } from "@/lib/warehouse";
 import { requireDirector } from "@/lib/worker-data";
 import { employmentToday } from "@/lib/workers";
 
@@ -46,7 +46,12 @@ export async function saveProduct(_previous: State, form: FormData): Promise<Sta
     await ensureProductIndex();
     const error = await approvedMutation(account._id,
       { scope: "product", id: target._id, revision: target.revision, operation: "edit" }, async (dbSession) => {
-        const { matchedCount } = await warehouseProducts().updateOne(target, { $set: name, $inc: { revision: 1 } }, { session: dbSession });
+        const products = warehouseProducts();
+        const product = await products.findOne(target, { session: dbSession, projection: { factoryId: 1 } });
+        if (!product) return "warehouseChanged";
+        const { matchedCount } = await products.updateOne(target, {
+          $set: { name: name.name, nameKey: scopedProductKey(name.nameKey, product.factoryId) }, $inc: { revision: 1 },
+        }, { session: dbSession });
         if (!matchedCount) return "warehouseChanged";
         await recordActivity(account, { area: "warehouse", change: "activityEdited", title: name.name, productId: target._id }, dbSession);
       });
@@ -96,11 +101,13 @@ export async function deleteProduct(_previous: State, form: FormData): Promise<S
   const target = productTarget(form);
   if (!target) return { error: "checkFields" };
 
+  let factoryId: string | undefined;
   try {
     const error = await approvedMutation(account._id,
       { scope: "product", id: target._id, revision: target.revision, operation: "delete" }, async (dbSession) => {
         const product = await warehouseProducts().findOneAndDelete({ ...target, movements: { $size: 0 } }, { session: dbSession });
         if (!product) return "warehouseChanged";
+        factoryId = product.factoryId;
         await recordActivity(account, { area: "warehouse", change: "activityDeleted", title: product.name }, dbSession);
       });
     if (error) return { error };
@@ -110,17 +117,18 @@ export async function deleteProduct(_previous: State, form: FormData): Promise<S
   }
 
   updateViews();
-  completeMutation(warehousePath);
+  completeMutation(factoryUrl(factoryId));
 }
 
 export async function createMovement(_previous: State, form: FormData): Promise<State> {
   const account = await requireWarehouseman();
   const movementId = text(form, "movementId");
+  const factoryId = text(form, "factoryId");
   const name = productName(text(form, "name"));
   const kind = movementKinds.find((value) => value === form.get("kind"));
   const unit = units.find((value) => value === form.get("unit"));
   const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
-  if (!isWarehouseId(movementId) || !name || !kind || !unit || quantity === null) return { error: "checkFields" };
+  if ((factoryId && !isWarehouseId(factoryId)) || !isWarehouseId(movementId) || !name || !kind || !unit || quantity === null) return { error: "checkFields" };
 
   const destination = kind === "issue" ? stockDestination(form) : null;
   if (kind === "issue" && !destination) return { error: "checkFields" };
@@ -132,7 +140,7 @@ export async function createMovement(_previous: State, form: FormData): Promise<
 
   try {
     const result = await stockTransaction(async (dbSession) => {
-      const result = await appendStock(name, unit, movement, dbSession, text(form, "factor"), text(form, "conversionUnit"));
+      const result = await appendStock(name, unit, movement, dbSession, text(form, "factor"), text(form, "conversionUnit"), factoryId || undefined);
       if ("error" in result) return result;
       if (result.added) await recordActivity(account, {
         area: "warehouse", change: result.created ? "activityMinimumRequired" : "activityCreated", title: result.name, productId: result.productId,

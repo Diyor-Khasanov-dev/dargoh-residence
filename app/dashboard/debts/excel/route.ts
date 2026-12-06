@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const t = messages[await getLocale()];
   const query = parseDebtQuery(Object.fromEntries(new URL(request.url).searchParams));
   if (!query.creditor) return new Response(null, { status: 400 });
-  const headings = [t.debtAmount, t.debtPaid, ...paymentMethods.map(method => t[method]), t.debtOutstanding, t.debtExcess];
+  const headings = [t.debtAmount, t.debtPaid, ...paymentMethods.map(method => `${t.debtPaid} · ${t[method]}`), t.debtOutstanding, t.debtExcess];
   const totals = { amount: BigInt(0), paid: BigInt(0), cash: BigInt(0), transfer: BigInt(0), other: BigInt(0) };
   async function* rows() {
     for await (const entry of creditorHistory(query)) {
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 
   return tableWorkbook(request, "dargoh-creditor-history", t.creditorHistory, [
     { header: t.creditor, width: 28 }, { header: t.debtPurpose, width: 35 }, { header: t.date, width: 14 },
-    ...headings.map(header => ({ header: `${header} (UZS)`, width: 23, style: { numFmt: "#,##0.00" } })),
+    ...headings.map(header => ({ header: `${header} (UZS)`, width: 28, style: { numFmt: "#,##0.00" } })),
     { header: t.status, width: 20 },
   ], rows(), { footer: () => {
     const debt = debtAmounts(totals.amount, totals.paid);

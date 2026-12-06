@@ -9,6 +9,7 @@ import { markActivityRead } from "@/app/dashboard/notifications/actions";
 import { decideRequest, deleteRequest, saveRequest } from "@/app/dashboard/requests/actions";
 import { updateProfile } from "@/app/dashboard/settings/actions";
 import { deleteSupply, saveSupply, verifySupply } from "@/app/dashboard/supply/actions";
+import { saveFactory } from "@/app/dashboard/warehouse/factory-actions";
 import { changeMovement, createMovement, deleteProduct, saveProduct, saveStockMinimum } from "@/app/dashboard/warehouse/actions";
 import { manageWorker, saveWorker } from "@/app/dashboard/workers/actions";
 import type { ApprovalTarget } from "../approvals";
@@ -33,7 +34,7 @@ async function submitApproval({ request, account }: ApiInput) {
   const data = await readJson(request);
   const roleByScope = new Map<unknown, readonly ("accountant" | "supplier" | "warehouseman")[]>([
     ["finance", accountants], ["debt", accountants], ["futurePayment", accountants], ["supply", suppliers],
-    ["movement", warehousemen], ["product", warehousemen], ["request", warehousemen],
+    ["movement", warehousemen], ["factory", warehousemen], ["product", warehousemen], ["request", warehousemen],
   ]);
   const roles = roleByScope.get(data.scope);
   if (!roles || typeof data.id !== "string" || typeof data.revision !== "number" ||
@@ -62,8 +63,11 @@ export const writes: readonly Endpoint[] = [
   write("future-payments/register", accountants, "Register an owned payment and atomically post the expense. Pass amount, currency and usdRate for the actual payment, and optional paymentComment with method other.",
     JSON.stringify({ id, revision: 0, registeredDate: money.date, method: "transfer" }), f => manageFuturePayment(paymentQuery, "register", {}, f)),
   write("future-payments/delete", accountants, "Delete an owned payment before it is posted to Finance. Requires director approval.", reference, f => manageFuturePayment(paymentQuery, "delete", {}, f)),
-  write("warehouse/movements/create", warehousemen, "Receive or issue stock. Issues require block, floor and recipient. Use conversionUnit and factor when entering a different unit from stock.",
-    JSON.stringify({ movementId: id, name: "Cement", kind: "issue", unit: "kg", quantity: "25.5", ...destination }), f => createMovement({}, f)),
+  write("warehouse/factories/create", warehousemen, "Create a named factory.", JSON.stringify({ id, name: "Cement Factory" }), f => saveFactory("create", {}, f)),
+  write("warehouse/factories/rename", warehousemen, "Rename a factory with director approval.", JSON.stringify({ id, revision: 0, name: "New Factory Name" }), f => saveFactory("edit", {}, f)),
+  write("warehouse/factories/delete", warehousemen, "Delete an empty factory with director approval.", reference, f => saveFactory("delete", {}, f)),
+  write("warehouse/movements/create", warehousemen, "Receive or issue stock. Include factoryId to use factory stock. Issues require block, floor and recipient. Use conversionUnit and factor when entering a different unit from stock.",
+    JSON.stringify({ movementId: id, factoryId: "22222222-2222-4222-8222-222222222222", name: "Cement", kind: "issue", unit: "kg", quantity: "25.5", ...destination }), f => createMovement({}, f)),
   write("warehouse/movements/change", warehousemen, "Update or remove a movement with approval. Use the enclosing product id and revision. An update includes kind, unit, quantity and any required destination or conversion.",
     JSON.stringify({ id, revision: 2, movementId: "22222222-2222-4222-8222-222222222222", operation: "remove" }), f => changeMovement({}, f)),
   write("warehouse/products/rename", warehousemen, "Rename a product with approval.", JSON.stringify({ id, revision: 0, name: "Cement" }), f => saveProduct({}, f)),
@@ -89,7 +93,7 @@ export const writes: readonly Endpoint[] = [
       if (value !== "" && (typeof value !== "string" || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) throw new ApiError(400, "checkFields");
       return updateProfile(value === "" ? null : Number(value), {}, f);
     }),
-  { method: "POST", path: "approvals/request", roles: staff, description: "Request permission for your role's edit or delete. Scope is finance, debt, supply, request, product, movement, or futurePayment. For movement include productId and use the product revision.",
+  { method: "POST", path: "approvals/request", roles: staff, description: "Request permission for your role's edit or delete. Scope is finance, debt, supply, request, product, movement, factory, or futurePayment. For movement include productId and use the product revision.",
     example: JSON.stringify({ scope: "finance", id, revision: 0, operation: "edit" }), run: submitApproval },
   write("approvals/decide", directors, "Approve or reject a pending request. Use the opaque _id returned by the approvals list.",
     JSON.stringify({ id: "<approval-id>", decision: "approved" }), async f => {

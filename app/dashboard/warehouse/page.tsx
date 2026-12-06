@@ -1,14 +1,19 @@
 import { ExcelLink, TableChoices } from "@/app/ui/table-controls";
 import { tableOrder, tableUrl } from "@/lib/table-query";
 import { randomUUID } from "node:crypto";
-import { ChevronRight, PackageOpen, Plus } from "lucide-react";
+import { ChevronRight, Factory, PackageOpen, Plus } from "lucide-react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { approvalStatus } from "@/lib/approval-data";
+import { getFactories } from "@/lib/warehouse-factories";
+import { ApprovalGate } from "../approvals/approval-gate";
+import { FactoryForm } from "./factory-form";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import { getLocale } from "@/lib/locale";
 import { formatQuantity } from "@/lib/quantity";
 import { messages } from "@/lib/messages";
 import { getProducts, requireWarehouseAccess, warehouseRows } from "@/lib/warehouse-data";
-import { canViewWarehouseOverview, productUrl, stockStatus, warehouseOverviewPath, warehousePath, warehouseOrders, warehouseView } from "@/lib/warehouse";
+import { canViewWarehouseOverview, factoryUrl, productUrl, stockStatus, warehouseOverviewPath, warehousePath, warehouseOrders, warehouseView } from "@/lib/warehouse";
 import { MovementForm } from "./forms";
 
 export async function generateMetadata() {
@@ -18,16 +23,27 @@ export async function generateMetadata() {
 export default async function WarehousePage({ searchParams }: PageProps<"/dashboard/warehouse">) {
   const session = await requireWarehouseAccess();
   const canEdit = session.role === "warehouseman";
-  const [locale, params, products] = await Promise.all([getLocale(), searchParams, getProducts()]);
+  const [locale, params, factories] = await Promise.all([getLocale(), searchParams, getFactories()]);
   const t = messages[locale];
   const numberLocale = locale === "ru" ? "ru-RU" : "uz-Latn-UZ";
   const canSeeOverview = canViewWarehouseOverview(session.role);
   const director = session.role === "director";
   const view = warehouseView(session.role, params.view);
+  const factoryNames = new Map(factories.map(item => [item._id, item.name]));
+  const factory = factories.find(item => item._id === params.factory);
+  if (params.factory !== undefined && !factory) notFound();
+  const factoryId = factory?._id;
+  const products = await getProducts(factoryId ?? (view ? undefined : null));
+  const factoryOperation = params.operation === "factory-new" && !factory && !view ? "create"
+    : params.operation === "factory-edit" && factory ? "edit"
+      : params.operation === "factory-delete" && factory && !products.length ? "delete" : null;
+  const factoryTarget = canEdit && factory && factoryOperation && factoryOperation !== "create"
+    ? { scope: "factory", id: factory._id, operation: factoryOperation, revision: factory.revision } as const : null;
+  const factoryApproval = factoryTarget ? await approvalStatus(session._id, factoryTarget) : undefined;
   const order = tableOrder(warehouseOrders, params.order);
-  const url = tableUrl(warehousePath, { view, order });
+  const url = tableUrl(warehousePath, { factory: factoryId, view, order });
   const visible = warehouseRows(products, numberLocale, view, order);
-  const pendingCount = director ? products.filter(({ threshold }) => threshold === undefined).length : 0;
+  const pendingCount = director && !factory && !view ? (await getProducts()).filter(({ threshold }) => threshold === undefined).length : 0;
   const explanations = { products: t.productsExplanation, lowStock: t.lowExplanation, outOfStock: t.outExplanation, minimumPending: t.minimumPendingDescription };
   const columns = [t.productName, t.onHand, t.lowThreshold, t.status];
 
@@ -35,23 +51,40 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
     <section aria-labelledby="warehouse-heading">
       <header className="dashboard-heading workers-heading">
         <div>
-          <h1 id="warehouse-heading">{view ? t[view] : t.warehouse}</h1>
-          <p className="intro">{view ? explanations[view] : t.warehouseDescription}</p>
+          {factory && <Link className="text-link" href={warehousePath}>{t.factories}</Link>}
+          <h1 id="warehouse-heading" tabIndex={-1}>{factory?.name ?? (view ? t[view] : t.warehouse)}</h1>
+          <p className="intro">{factory ? t.factoryDescription : view ? explanations[view] : t.warehouseDescription}</p>
         </div>
         <div className="finance-toolbar">
-          <ExcelLink href={tableUrl(`${warehousePath}/excel`, { view, order })} label={t.excelExport} />
-          {director && pendingCount > 0 && !view && <Link href={tableUrl(warehousePath, { view: "minimumPending", order })} className="button-link button-secondary">
+          <ExcelLink href={tableUrl(`${warehousePath}/excel`, { factory: factoryId, stock: !factory && !view ? "unassigned" : undefined, view, order })} label={t.excelExport} />
+          {director && pendingCount > 0 && !view && !factory && <Link href={tableUrl(warehousePath, { view: "minimumPending", order })} className="button-link button-secondary">
             {t.minimumPending} · {pendingCount}
           </Link>}
           {view && <Link href={tableUrl(warehousePath, { order })} className="button-link button-secondary">{t.warehouse}</Link>}
           {canSeeOverview && <Link href={warehouseOverviewPath} className="button-link button-secondary">{t.warehouseOverview}</Link>}
-          {canEdit && <Link id="movement-create" href={tableUrl(warehousePath, { view, order, operation: "new" })} scroll={false} className="button-link button-primary">
+          {canEdit && !factory && !view && <Link id="factory-create" href={tableUrl(warehousePath, { order, operation: "factory-new" })} scroll={false} className="button-link button-primary">
+            <Plus size={17} aria-hidden="true" />{t.addFactory}
+          </Link>}
+          {canEdit && factory && <Link id="factory-edit" href={tableUrl(warehousePath, { factory: factoryId, order, operation: "factory-edit" })} scroll={false} className="button-link button-secondary">{t.editFactory}</Link>}
+          {canEdit && factory && !products.length && <Link id="factory-delete" href={tableUrl(warehousePath, { factory: factoryId, order, operation: "factory-delete" })} scroll={false} className="button-link button-secondary button-danger">{t.deleteFactory}</Link>}
+          {canEdit && factory && <Link id="movement-create" href={tableUrl(warehousePath, { factory: factoryId, view, order, operation: "new" })} scroll={false} className="button-link button-primary">
             <Plus size={17} aria-hidden="true" /> {t.addMovement}
           </Link>}
         </div>
       </header>
+      {!factory && !view && <>
+        <section className="finance-summary" aria-labelledby="factories-heading">
+          <h2 id="factories-heading">{t.factories}</h2>
+          {factories.length > 0 ? <div className="stock-metrics">
+            {factories.map(item => <Link key={item._id} href={factoryUrl(item._id)} className="finance-card stock-metric">
+              <span className="finance-card-heading"><Factory size={19} aria-hidden="true" />{item.name}<ChevronRight size={17} aria-hidden="true" /></span>
+            </Link>)}
+          </div> : <p className="field-help">{t.warehouseEmpty}</p>}
+        </section>
+        <h2 className="finance-section-title">{t.unassignedStock}</h2>
+      </>}
       <TableChoices label={t.sort} options={warehouseOrders.map((value) => ({
-        label: t[value], href: tableUrl(warehousePath, { view, order: value }), active: (order ?? "name") === value,
+        label: t[value], href: tableUrl(warehousePath, { factory: factoryId, view, order: value }), active: (order ?? "name") === value,
       }))} />
       {visible.length ? (
         <div className="records-table-wrap" role="region" aria-label={t.warehouse} tabIndex={0}>
@@ -64,7 +97,7 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
                   <tr key={product._id} role="row">
                     <th scope="row" role="rowheader"><Link href={productUrl(product._id)} className="worker-name-link">
                       <span className="worker-name">{product.name}</span><ChevronRight size={15} aria-hidden="true" />
-                    </Link></th>
+                    </Link>{!factory && view && product.factoryId && <small className="field-help finance-entry-rate">{factoryNames.get(product.factoryId)}</small>}</th>
                     <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.onHand}</span>{formatQuantity(product.quantity, product.unit ?? "pieces", numberLocale)} {t[product.unit ?? "pieces"]}</td>
                     <td role="cell">
                       <span className="record-mobile-label" aria-hidden="true">{t.lowThreshold}</span>
@@ -82,9 +115,15 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
       ) : <div className="workers-empty"><span className="workers-empty-icon"><PackageOpen aria-hidden="true" /></span><p>{view ? t.warehouseNoMatches : t.warehouseEmpty}</p></div>}
       {canEdit && (params.operation === "new" || params.item === "new") && (
         <RouteDialog title={t.addMovement} closeLabel={t.close} closeUrl={url} queryParam="operation" triggerId="movement-create" fallbackTriggerId="movement-create">
-          <MovementForm id={randomUUID()} locale={locale} closeUrl={url} suggestedProducts={products.map(({ name, unit }) => ({ name, unit }))} />
+          <MovementForm id={randomUUID()} factoryId={factoryId} locale={locale} closeUrl={url} suggestedProducts={products.filter(item => item.factoryId === factoryId).map(({ name, unit }) => ({ name, unit }))} />
         </RouteDialog>
       )}
+      {canEdit && factoryOperation && <RouteDialog title={factoryOperation === "create" ? t.addFactory : factoryOperation === "edit" ? t.editFactory : t.deleteFactory}
+        closeLabel={t.close} closeUrl={url} queryParam="operation" triggerId={`factory-${factoryOperation}`} fallbackTriggerId="warehouse-heading">
+        {factoryTarget ? <ApprovalGate key={`${factoryOperation}-${factoryTarget.revision}`} status={factoryApproval} target={factoryTarget} locale={locale}>
+          <FactoryForm operation={factoryOperation} id={factoryTarget.id} name={factory?.name} revision={factoryTarget.revision} locale={locale} closeUrl={url} />
+        </ApprovalGate> : <FactoryForm operation="create" id={randomUUID()} locale={locale} closeUrl={url} />}
+      </RouteDialog>}
     </section>
   );
 }
