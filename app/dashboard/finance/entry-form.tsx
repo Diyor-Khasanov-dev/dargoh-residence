@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { Dropdown } from "@/app/ui/dropdown";
+import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
 import type { FinanceEntry } from "@/lib/finance-data";
-import { amountField, currencies, entryKinds, paymentMethods, rateField, type FinanceQuery } from "@/lib/finance";
+import { entryKinds, type FinanceQuery } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 import { deleteEntry, saveEntry } from "./actions";
 
@@ -40,11 +41,8 @@ export function EntryForm({ locale, id, entry, query, closeUrl, today }: {
   const [entryId] = useState(id);
   const [kind, setKind] = useState<string>(entry?.kind ?? query.kind ?? "income");
   const [method, setMethod] = useState<string>(entry?.method ?? query.method ?? "cash");
-  const [currency, setCurrency] = useState<string>(entry?.currency ?? "UZS");
   const [counterparty, setCounterparty] = useState(entry?.counterparty ?? "");
-  const [usdRate, setUsdRate] = useState(entry?.usdRate ? rateField(entry.usdRate) : "");
   const [name, setName] = useState(entry?.name ?? "");
-  const [amount, setAmount] = useState(entry ? amountField(entry.amount) : "");
   const [date, setDate] = useState(entry?.date ?? today);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -72,33 +70,12 @@ export function EntryForm({ locale, id, entry, query, closeUrl, today }: {
         <input id="entry-counterparty" name="counterparty" required maxLength={120} value={counterparty}
           onChange={(event) => setCounterparty(event.target.value)} />
       </div>
-      <div className="setting-row">
-        <label htmlFor="entry-currency">{t.currency}</label>
-        <Dropdown id="entry-currency" name="currency" value={currency} onChange={setCurrency}
-          options={currencies.map((value) => ({ value, label: value }))} />
-      </div>
-      <div className="setting-row">
-        <label htmlFor="entry-amount">{t.amount} ({currency})</label>
-        <input id="entry-amount" name="amount" inputMode="decimal" value={amount}
-          onChange={(e) => setAmount(e.target.value)} maxLength={15} required />
-      </div>
-      {currency === "USD" && <div className="setting-row">
-        <label htmlFor="entry-usd-rate">{t.usdRate}</label>
-        <div className="field">
-          <input id="entry-usd-rate" name="usdRate" value={usdRate} inputMode="decimal" maxLength={14} required
-            onChange={(event) => setUsdRate(event.target.value)} aria-describedby="entry-usd-help" />
-          <p className="field-help" id="entry-usd-help">{t.usdRateHint}</p>
-        </div>
-      </div>}
+      <MoneyFields id="entry" locale={locale} label={t.amount} initial={entry} />
       <div className="setting-row">
         <label htmlFor="entry-date">{t.date}</label>
         <input id="entry-date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
       </div>
-      <div className="setting-row">
-        <label htmlFor="entry-method">{t.paymentMethod}</label>
-        <Dropdown id="entry-method" name="method" value={method} onChange={setMethod}
-          options={paymentMethods.map((value) => ({ value, label: t[value] }))} />
-      </div>
+      <PaymentMethodFields id="entry-method" locale={locale} method={method} onChange={setMethod} initialComment={entry?.paymentComment} />
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link className="button-link button-secondary" href={closeUrl} replace scroll={false}>{t.cancel}</Link>

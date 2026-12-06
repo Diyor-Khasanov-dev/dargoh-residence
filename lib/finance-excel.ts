@@ -2,7 +2,7 @@ import "server-only";
 
 import ExcelJS from "exceljs";
 import { fromBuffer, type ZipFile, type Entry } from "yauzl";
-import { amountField, currencies, entryKinds, parseAmount, parseRate, rateField, paymentMethods, toUzsMinorUnits } from "./finance";
+import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, paymentMethods, toUzsMinorUnits } from "./finance";
 import type { FinanceEntry } from "./finance-data";
 import { messages, type Locale } from "./messages";
 import { tableWorkbook } from "./table-export";
@@ -12,9 +12,9 @@ const excelRows = 1000;
 export const excelBytes = 512 * 1024;
 const headers = ["name", "amount", "currency", "date", "kind", "method"];
 
-function localizedHeaders(locale: Locale, rateHeader?: string) {
+function localizedHeaders(locale: Locale, rateHeader?: string, includeComment = false) {
   const t = messages[locale];
-  return [t.entryName, t.amount, t.currency, t.date, t.entryKind, t.paymentMethod, ...(rateHeader ? [t.counterparty, rateHeader] : [])];
+  return [t.entryName, t.amount, t.currency, t.date, t.entryKind, t.paymentMethod, ...(rateHeader ? [t.counterparty, rateHeader] : []), ...(includeComment ? [t.paymentComment] : [])];
 }
 
 function totalHeaders(locale: Locale) {
@@ -32,7 +32,7 @@ export function excelMoney(minor: bigint) {
 export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceEntry> | null, locale: Locale) {
   const totals = { income: BigInt(0), expense: BigInt(0) };
   const missing = { income: false, expense: false };
-  const columns = localizedHeaders(locale, messages[locale].usdRate).map((header, index) => ({
+  const columns = localizedHeaders(locale, messages[locale].usdRate, true).map((header, index) => ({
     header, width: index === 0 ? 36 : 22,
     ...(index === 1 ? { style: { numFmt: "0.00" } } : index === 3 ? { style: { numFmt: "@" } } : {}),
   }));
@@ -45,7 +45,7 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
       else if (usdRate !== null) totals[kind] += toUzsMinorUnits(minor, usdRate);
       else missing[kind] = true;
       yield [entry.name, excelMoney(minor), entry.currency, entry.date, entry.kind, entry.method,
-        entry.counterparty ?? "", entry.usdRate ? Number(rateField(entry.usdRate)) : ""];
+        entry.counterparty ?? "", entry.usdRate ? Number(rateField(entry.usdRate)) : "", entry.paymentComment ?? ""];
     }
   }
   return tableWorkbook(request, entries ? "dargoh-finance" : "dargoh-finance-template", "Transactions", columns, rows(), {
@@ -100,6 +100,7 @@ export async function readWorkbook(bytes: Buffer) {
   const [sheet] = book.worksheets;
   const formats = [headers, localizedHeaders("ru"), localizedHeaders("uz"),
     localizedHeaders("ru", messages.ru.usdRate), localizedHeaders("uz", messages.uz.usdRate),
+    localizedHeaders("ru", messages.ru.usdRate, true), localizedHeaders("uz", messages.uz.usdRate, true),
     localizedHeaders("ru", "Курс USDT в UZS"), localizedHeaders("uz", "USDT ning UZS kursi"),
   ];
   const columns = sheet && formats.find((format) => sheet.actualColumnCount === format.length &&
@@ -124,7 +125,7 @@ export async function readWorkbook(bytes: Buffer) {
   for (let line = 2; line <= lastDataRow; line++) {
     const cells = columns.map((_, i) => sheet.getRow(line).getCell(i + 1).value);
     if (cells.every((value) => value === null || value === "")) continue;
-    const [rawName, rawAmount, rawCurrency, rawDate, rawKind, rawMethod, rawCounterparty, rawRate] = cells;
+    const [rawName, rawAmount, rawCurrency, rawDate, rawKind, rawMethod, rawCounterparty, rawRate, rawComment] = cells;
     const name = typeof rawName === "string" ? rawName.trim().replace(/\s+/gu, " ") : "";
     const amount = typeof rawAmount === "string" || typeof rawAmount === "number" ? parseAmount(String(rawAmount)) : null;
     const date = rawDate instanceof Date && Number.isFinite(rawDate.valueOf()) && rawDate.toISOString().endsWith("T00:00:00.000Z")
@@ -135,12 +136,14 @@ export async function readWorkbook(bytes: Buffer) {
     const counterparty = typeof rawCounterparty === "string" ? rawCounterparty.trim().replace(/\s+/gu, " ") : "";
     const usdRate = currency === "USD" && (typeof rawRate === "string" || typeof rawRate === "number")
       ? parseRate(String(rawRate)) : null;
-    if ((currency === "USD" && usdRate === null) || counterparty.length > 120 ||
+    if (rawComment != null && typeof rawComment !== "string") return { error: "excelRow" as const, line };
+    const paymentComment = parsePaymentComment(method, rawComment ?? null);
+    if (paymentComment === null || (currency === "USD" && usdRate === null) || counterparty.length > 120 ||
         (rawCounterparty != null && typeof rawCounterparty !== "string")) return { error: "excelRow" as const, line };
     if (!name || name.length > 120 || !amount || !currency || !kind || !method || !isEmploymentDate(date)) {
       return { error: "excelRow" as const, line };
     }
-    entries.push({ name, amount: amount.toString(), currency, date, kind, method, ...(counterparty ? { counterparty } : {}), ...(usdRate ? { usdRate } : {}) });
+    entries.push({ name, amount: amount.toString(), currency, date, kind, method, ...(counterparty ? { counterparty } : {}), ...(usdRate ? { usdRate } : {}), ...(paymentComment ? { paymentComment } : {}) });
   }
   return entries.length ? { entries } : { error: "excelFormat" as const };
 }

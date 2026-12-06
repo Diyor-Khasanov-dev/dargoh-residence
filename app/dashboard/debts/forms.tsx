@@ -2,9 +2,9 @@
 
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Dropdown } from "@/app/ui/dropdown";
+import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
 import { debtAmounts, type DebtQuery } from "@/lib/debts";
-import { amountField, financeMoney, parseAmount, paymentMethods } from "@/lib/finance";
+import { financeMoney } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 import { deleteDebt, payDebt, saveDebt } from "./actions";
 
@@ -16,21 +16,21 @@ function Fields({ id, query, revision }: { id: string; query: DebtQuery; revisio
     <input type="hidden" name="page" value={query.page} />
     <input type="hidden" name="status" value={query.status ?? ""} />
     <input type="hidden" name="order" value={query.order ?? ""} />
+    <input type="hidden" name="creditorFilter" value={query.creditor ?? ""} />
     <input type="hidden" name="q" value={query.q} />
     {revision !== undefined && <input type="hidden" name="revision" value={revision} />}
   </>;
 }
 
 export function DebtForm({ id, query, locale, closeUrl, today, debt }: Shared & {
-  today: string; debt?: { creditor: string; purpose: string; date: string; amount: string; revision: number };
+  today: string; debt?: { creditor: string; purpose: string; date: string; amount: string; usdRate?: number | null; revision: number };
 }) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(saveDebt, {});
   const [recordId] = useState(id);
-  const [creditor, setCreditor] = useState(debt?.creditor ?? "");
+  const [creditor, setCreditor] = useState(debt?.creditor ?? query.creditor ?? "");
   const [purpose, setPurpose] = useState(debt?.purpose ?? "");
   const [date, setDate] = useState(debt?.date ?? today);
-  const [amount, setAmount] = useState(debt ? amountField(debt.amount) : "");
 
   return (
     <form action={action} className="account-panel worker-form" aria-busy={pending}>
@@ -44,9 +44,7 @@ export function DebtForm({ id, query, locale, closeUrl, today, debt }: Shared & 
       <div className="setting-row"><label htmlFor="debt-date">{t.date}</label>
         <input id="debt-date" name="date" type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
       </div>
-      <div className="setting-row"><label htmlFor="debt-amount">{t.debtAmount} (UZS)</label>
-        <input id="debt-amount" name="amount" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} maxLength={15} required />
-      </div>
+      <MoneyFields id="debt" locale={locale} label={t.debtAmount} initial={debt} />
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
@@ -63,9 +61,8 @@ export function DebtPaymentForm({ id, query, locale, closeUrl, paymentId, today,
   const [state, action, pending] = useActionState(payDebt, {});
   const [transactionId] = useState(paymentId);
   const [date, setDate] = useState(today);
-  const [amount, setAmount] = useState("");
+  const [parsed, setParsed] = useState<bigint | null>(null);
   const [method, setMethod] = useState<string>("");
-  const parsed = parseAmount(amount);
   const preview = parsed === null ? null : debtAmounts(BigInt(original), BigInt(paid) + parsed);
   const money = financeMoney(locale === "ru" ? "ru-RU" : "uz-Latn-UZ");
 
@@ -83,13 +80,8 @@ export function DebtPaymentForm({ id, query, locale, closeUrl, paymentId, today,
       <div className="setting-row"><label htmlFor="payment-date">{t.date}</label>
         <input id="payment-date" name="date" type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
       </div>
-      <div className="setting-row"><label htmlFor="payment-amount">{t.debtPaymentAmount} (UZS)</label>
-        <input id="payment-amount" name="amount" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} maxLength={15} required />
-      </div>
-      <div className="setting-row"><label htmlFor="payment-method">{t.paymentMethod}</label>
-        <Dropdown id="payment-method" name="method" required placeholder={t.paymentMethod} value={method} onChange={setMethod}
-          options={paymentMethods.map((value) => ({ value, label: t[value] }))} />
-      </div>
+      <MoneyFields id="debt-payment" locale={locale} label={t.debtPaymentAmount} onEquivalent={setParsed} />
+      <PaymentMethodFields id="payment-method" locale={locale} method={method} onChange={setMethod} />
       <div className="debt-payment-notice">
         <p className="field-help">{t.debtPaymentHelp}</p>
         {preview && <p role="status">{t.debtOutstanding} {money(preview.outstanding)}

@@ -12,6 +12,9 @@ export type FuturePayment = {
   category: string;
   dueDate: string;
   amount: Decimal128;
+  sourceAmount?: Decimal128 | null;
+  usdRate?: number | null;
+  paymentComment?: string;
   registeredDate?: string;
   method?: PaymentMethod;
   postedToFinance?: true;

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { Dropdown } from "@/app/ui/dropdown";
-import { amountField, parseAmount } from "@/lib/finance";
+import { MoneyFields } from "@/app/ui/money-fields";
 import { messages, type Locale } from "@/lib/messages";
 import { parseQuantity, quantityField, units, unitScale, type Unit } from "@/lib/quantity";
 import { invoiceMaxBytes, invoiceTypes, supplyMoney, supplyTotal, supplyUrl, type SupplyExpense } from "@/lib/supply";
@@ -35,12 +35,12 @@ export function SupplyForm({ id, entry, request, page, locale, today, recipients
   const [from, setFrom] = useState(entry?.from ?? "");
   const [unit, setUnit] = useState<Unit>(material?.unit ?? "pieces");
   const [quantity, setQuantity] = useState(material ? quantityField(material.quantity, material.unit) : "");
-  const [price, setPrice] = useState(entry ? amountField(entry.price) : "");
+  const [price, setPrice] = useState({ minor: entry ? BigInt(entry.price) : null, currency: entry?.currency ?? "UZS" });
   const [recipient, setRecipient] = useState(recipients.some(({ value }) => value === entry?.recipientId) ? entry?.recipientId ?? "" : "");
   const parsedQuantity = parseQuantity(quantity, unit);
-  const parsedPrice = parseAmount(price);
+  const parsedPrice = price.minor;
   const total = parsedQuantity === null || parsedPrice === null ? "—"
-    : supplyMoney(supplyTotal(parsedQuantity, unitScale(unit), parsedPrice.toString()), locale === "ru" ? "ru-RU" : "uz-Latn-UZ");
+    : supplyMoney(supplyTotal(parsedQuantity, unitScale(unit), parsedPrice.toString()), locale === "ru" ? "ru-RU" : "uz-Latn-UZ", price.currency);
 
   const [fileError, setFileError] = useState(false);
 
@@ -69,11 +69,10 @@ export function SupplyForm({ id, entry, request, page, locale, today, recipients
         <input id="supply-quantity" name="quantity" readOnly={linked} inputMode="decimal" required maxLength={11} value={quantity}
           onChange={(event) => setQuantity(event.target.value)} />
       </div>
-      <div className="setting-row"><label htmlFor="supply-price">{t.unitPrice} (UZS)</label>
-        <input id="supply-price" name="price" inputMode="decimal" required maxLength={15} value={price}
-          onChange={(event) => setPrice(event.target.value)} />
-      </div>
-      <div className="setting-row"><span>{t.supplyTotal}</span><output htmlFor="supply-quantity supply-price">{total}</output></div>
+      <MoneyFields id="supply-price" name="price" label={t.unitPrice} locale={locale}
+        initial={entry ? { amount: entry.price, usdRate: entry.usdRate } : undefined}
+        onAmount={(minor, currency) => setPrice({ minor, currency })} />
+      <div className="setting-row"><span>{t.supplyTotal}</span><output htmlFor="supply-quantity supply-price-amount">{total}</output></div>
       <div className="setting-row"><label htmlFor="supply-from">{t.supplyFrom}</label>
         <input id="supply-from" name="from" required maxLength={120} value={from} onChange={(event) => setFrom(event.target.value)} />
       </div>

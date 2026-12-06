@@ -10,7 +10,7 @@ import { databaseTransaction } from "@/lib/database";
 import { activeDebt, debts } from "@/lib/debt-data";
 import { debtUrl, debtsPath, parseDebtQuery } from "@/lib/debts";
 import { financeEntries, financeVisible, requireAccountant } from "@/lib/finance-data";
-import { financePath, parseAmount, paymentMethods } from "@/lib/finance";
+import { financePath, parseOperationAmount, parsePaymentComment, paymentMethods } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { isWarehouseId } from "@/lib/warehouse";
 import { isEmploymentDate } from "@/lib/workers";
@@ -27,12 +27,12 @@ function revisionValue(form: FormData) {
   return /^\d{1,12}$/.test(value) ? Number(value) : null;
 }
 
-function complete(form: FormData, id?: string): never {
+function complete(form: FormData, id?: string, creditor?: string): never {
   revalidatePath(debtsPath);
   revalidatePath(financePath);
   revalidatePath(approvalsPath);
   revalidatePath("/dashboard");
-  completeMutation(debtUrl(parseDebtQuery({ page: form.get("page"), status: form.get("status"), q: form.get("q"), order: form.get("order") }), id));
+  completeMutation(debtUrl(parseDebtQuery({ page: form.get("page"), status: form.get("status"), q: form.get("q"), creditor: creditor ?? form.get("creditorFilter"), order: form.get("order") }), id));
 }
 
 export async function saveDebt(_previous: State, form: FormData): Promise<State> {
@@ -41,13 +41,14 @@ export async function saveDebt(_previous: State, form: FormData): Promise<State>
   const creditor = text(form, "creditor").replace(/\s+/gu, " ");
   const purpose = text(form, "purpose").replace(/\s+/gu, " ");
   const date = text(form, "date");
-  const amount = parseAmount(text(form, "amount"));
+  const amount = parseOperationAmount(form);
   const revision = revisionValue(form);
   if (!isWarehouseId(id) || !isEmploymentDate(date) || !creditor || creditor.length > 120 ||
       !purpose || purpose.length > 120 || (form.has("revision") && revision === null)) return { error: "checkFields" };
-  if (amount === null) return { error: "invalidAmount" };
+  if ("error" in amount) return { error: amount.error };
 
-  const fields = { creditor, purpose, date, amount: Decimal128.fromString(amount.toString()) };
+  const fields = { creditor, purpose, date, amount: Decimal128.fromString(amount.uzs.toString()),
+    sourceAmount: amount.usdRate ? Decimal128.fromString(amount.amount.toString()) : null, usdRate: amount.usdRate };
   try {
     if (revision !== null) {
       const error = await approvedMutation(actor._id, { scope: "debt", id, revision, operation: "edit" }, async (session) => {
@@ -74,7 +75,7 @@ export async function saveDebt(_previous: State, form: FormData): Promise<State>
       return { error: "saveError" };
     }
   }
-  complete(form, id);
+  complete(form, id, creditor);
 }
 
 export async function payDebt(_previous: State, form: FormData): Promise<State> {
@@ -82,12 +83,15 @@ export async function payDebt(_previous: State, form: FormData): Promise<State> 
   const id = text(form, "id");
   const paymentId = text(form, "paymentId");
   const date = text(form, "date");
-  const amount = parseAmount(text(form, "amount"));
+  const amount = parseOperationAmount(form);
   const method = paymentMethods.find((value) => value === form.get("method"));
   if (!isWarehouseId(id) || !isWarehouseId(paymentId) || !isEmploymentDate(date) || !method) return { error: "checkFields" };
-  if (amount === null) return { error: "invalidAmount" };
+  if ("error" in amount) return { error: amount.error };
+  const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
+  if (paymentComment === null) return { error: "checkFields" };
+  const settlementUzs = Decimal128.fromString(amount.uzs.toString());
   const payment = { _id: paymentId, debtId: id, createdBy: actor._id, date, method,
-    amount: Decimal128.fromString(amount.toString()), ...financeVisible };
+    amount: Decimal128.fromString(amount.amount.toString()), settlementUzs, currency: amount.currency, usdRate: amount.usdRate, paymentComment, ...financeVisible };
   try {
     const error = await databaseTransaction(async (session) => {
       const debt = await debts().findOne({ _id: id, ...activeDebt }, { session });
@@ -95,10 +99,10 @@ export async function payDebt(_previous: State, form: FormData): Promise<State> 
       const now = new Date();
       await financeEntries().insertOne({
         _id: paymentId, debtId: id, name: debt.purpose, counterparty: debt.creditor,
-        date, method, amount: payment.amount, currency: "UZS", kind: "expense", revision: 0,
+        date, method, amount: payment.amount, settlementUzs, currency: amount.currency, usdRate: amount.usdRate, paymentComment, kind: "expense", revision: 0,
         createdAt: now, updatedAt: now, createdBy: actor._id, updatedBy: actor._id,
       }, { session });
-      await debts().updateOne({ _id: id }, { $inc: { paid: payment.amount, revision: 1 }, $set: { updatedAt: now } }, { session });
+      await debts().updateOne({ _id: id }, { $inc: { paid: settlementUzs, revision: 1 }, $set: { updatedAt: now } }, { session });
       await recordActivity(actor, { area: "debts", change: "activityDebtPaid", title: debt.purpose, debtId: id }, session);
     });
     if (error) return { error };

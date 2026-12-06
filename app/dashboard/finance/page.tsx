@@ -139,7 +139,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
                     </th>
                     <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.entryKind}</span>{t[item.kind]}</td>
                     <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.counterparty}</span>{item.counterparty ?? "—"}</td>
-                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{t[item.method]}</td>
+                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{t[item.method]}{item.paymentComment && <small className="field-help finance-entry-rate">{item.paymentComment}</small>}</td>
                     <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{dateFormat.format(new Date(item.date))}</td>
                     <td role="cell" className="finance-amount" data-kind={item.kind}>
                       <span className="record-mobile-label" aria-hidden="true">{t.amount}</span>

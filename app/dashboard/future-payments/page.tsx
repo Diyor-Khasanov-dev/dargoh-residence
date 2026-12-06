@@ -90,7 +90,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentCategory}</span>{entry.category}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentDeadline}</span>{date(entry.dueDate)}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.amount}</span>{money(BigInt(entry.amount.toString()))}</td>
-              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{entry.method ? t[entry.method] : t.paymentMethodUnspecified}</td>
+              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{entry.method ? t[entry.method] : t.paymentMethodUnspecified}{entry.paymentComment && <small className="field-help finance-entry-rate">{entry.paymentComment}</small>}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span>
                 <span className="worker-status" data-status={status === "paymentOverdue" ? "blocked" : status === "paymentRegistered" ? "active" : "scheduled"}>{t[status]}</span>
               </td>
@@ -110,6 +110,8 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
           <dl className="account-summary">
             {[[t.paymentPayee, payment.payee], [t.paymentCategory, payment.category], [t.paymentDeadline, date(payment.dueDate)],
               [t.amount, money(BigInt(payment.amount.toString()))], [t.paymentMethod, payment.method ? t[payment.method] : t.paymentMethodUnspecified], [t.status, t[paymentStatus(payment, today)]],
+              ...(payment.sourceAmount ? [[t.currency, money(BigInt(payment.sourceAmount.toString()), "USD")]] : []),
+              ...(payment.paymentComment ? [[t.paymentComment, payment.paymentComment]] : []),
               ...(payment.registeredDate ? [[t.paymentActualDate, date(payment.registeredDate)]] : [])]
               .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
@@ -123,7 +125,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
           <ApprovalGate key={`${mode}-${payment.revision}`} status={approval} target={target} locale={locale}>
             {target.operation === "edit"
               ? <PaymentForm id={payment._id} query={query} today={today} locale={locale} closeUrl={detailUrl}
-                  payment={{ purpose: payment.purpose, payee: payment.payee, category: payment.category, dueDate: payment.dueDate, amount: payment.amount.toString(), revision: payment.revision, method: payment.method }} />
+                  payment={{ purpose: payment.purpose, payee: payment.payee, category: payment.category, dueDate: payment.dueDate, amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate, paymentComment: payment.paymentComment, revision: payment.revision, method: payment.method }} />
               : <PaymentManagement id={payment._id} revision={payment.revision} operation="delete" query={query} today={today} locale={locale} closeUrl={detailUrl} />}
           </ApprovalGate>
           {approval !== "approved" && <div className="account-actions">
@@ -131,7 +133,8 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
           </div>}
         </>}
         {payment && canManage && mode === "register" && <PaymentManagement id={payment._id} revision={payment.revision}
-          operation="register" plannedMethod={payment.method} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
+          operation="register" plannedMethod={payment.method} plannedComment={payment.paymentComment}
+          plannedAmount={{ amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate }} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
       </RouteDialog>}
     </section>
   );

@@ -3,6 +3,7 @@ export const messages = {
     nameDescending: "По названию: Я–А", deadlineAscending: "Сначала ближайшие", deadlineDescending: "Сначала дальние",
     allMovements: "Все движения", allSuppliesStatus: "Все статусы", invoiceAttached: "Прикреплён",
 
+    paymentComment: "Комментарий к способу оплаты", creditorHistory: "История кредитора", creditors: "Кредиторы", totalLabel: "Итого",
     futurePayments: "Будущие платежи", futurePaymentsDescription: "План платежей, сроки и даты фактической оплаты. Суммы в UZS.",
     paymentPurpose: "Назначение", paymentPayee: "Получатель платежа", paymentCategory: "Категория", paymentDeadline: "Срок оплаты",
     paymentPlanned: "Запланирован", paymentOverdue: "Просрочен", paymentRegistered: "Оплачен", paymentAllStatuses: "Все статусы",
@@ -156,6 +157,7 @@ export const messages = {
     nameDescending: "Nomi bo‘yicha: Z–A", deadlineAscending: "Avval eng yaqin", deadlineDescending: "Avval eng uzoq",
     allMovements: "Barcha harakatlar", allSuppliesStatus: "Barcha holatlar", invoiceAttached: "Biriktirilgan",
 
+    paymentComment: "To‘lov usuli izohi", creditorHistory: "Kreditor tarixi", creditors: "Kreditorlar", totalLabel: "Jami",
     futurePayments: "Rejalashtirilgan to‘lovlar", futurePaymentsDescription: "To‘lov rejalari, muddatlari va amaldagi to‘lov sanalari. Summalar UZSda.",
     paymentPurpose: "To‘lov maqsadi", paymentPayee: "To‘lov oluvchi", paymentCategory: "Toifa", paymentDeadline: "To‘lov muddati",
     paymentPlanned: "Rejalashtirilgan", paymentOverdue: "Muddati o‘tgan", paymentRegistered: "To‘langan", paymentAllStatuses: "Barcha holatlar",

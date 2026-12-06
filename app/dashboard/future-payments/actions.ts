@@ -9,7 +9,7 @@ import { recordActivity } from "@/lib/activity";
 import { databaseTransaction } from "@/lib/database";
 import { activePayments, editablePayments, futurePayments } from "@/lib/future-payment-data";
 import { futurePaymentsPath, parsePaymentQuery, paymentUrl, type PaymentQuery } from "@/lib/future-payments";
-import { financePath, parseAmount, paymentMethods } from "@/lib/finance";
+import { financePath, parseOperationAmount, parsePaymentComment, paymentMethods } from "@/lib/finance";
 import { financeEntries, requireAccountant } from "@/lib/finance-data";
 import type { MessageKey } from "@/lib/messages";
 import { isWarehouseId } from "@/lib/warehouse";
@@ -41,12 +41,15 @@ export async function saveFuturePayment(query: PaymentQuery, _previous: State, f
   const category = text(form, "category");
   const dueDate = text(form, "dueDate");
   const method = paymentMethods.find((candidate) => candidate === form.get("method"));
-  const amount = parseAmount(text(form, "amount"));
+  const amount = parseOperationAmount(form);
+  const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
   if (!isWarehouseId(id) || (editing && !/^\d{1,12}$/.test(rawRevision)) || !isEmploymentDate(dueDate) || !method ||
       !purpose || purpose.length > 120 || !payee || payee.length > 120 || !category || category.length > 80) return { error: "checkFields" };
-  if (amount === null) return { error: "invalidAmount" };
+  if ("error" in amount) return { error: amount.error };
+  if (paymentComment === null) return { error: "checkFields" };
 
-  const fields = { purpose, payee, category, dueDate, method, amount: Decimal128.fromString(amount.toString()) };
+  const fields = { purpose, payee, category, dueDate, method, paymentComment, amount: Decimal128.fromString(amount.uzs.toString()),
+    sourceAmount: amount.usdRate ? Decimal128.fromString(amount.amount.toString()) : null, usdRate: amount.usdRate };
   const identity = { _id: id, owner: actor._id, ...activePayments };
   const now = new Date();
   try {
@@ -84,6 +87,15 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
   if (operation === "register" && (!isEmploymentDate(registeredDate) || registeredDate > employmentToday() || !method)) {
     return { error: "checkFields" };
   }
+  const actual = operation === "register" && form.has("amount") ? parseOperationAmount(form) : null;
+  if (actual && "error" in actual) return { error: actual.error };
+  const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
+  if (paymentComment === null) return { error: "checkFields" };
+  const actualFields = actual ? {
+    amount: Decimal128.fromString(actual.uzs.toString()),
+    sourceAmount: actual.usdRate ? Decimal128.fromString(actual.amount.toString()) : null,
+    usdRate: actual.usdRate,
+  } : {};
   const now = new Date();
   const identity = { _id: id, owner: actor._id, ...activePayments };
   const target = { ...identity, ...editablePayments, revision: Number(revision) };
@@ -99,16 +111,18 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
     } else if (method) {
       const saved = await databaseTransaction(async (session) => {
         const payment = await futurePayments().findOneAndUpdate({ ...target, registeredDate: { $exists: false } }, {
-          $set: { registeredDate, method, postedToFinance: true, updatedAt: now }, $inc: { revision: 1 },
+          $set: { ...actualFields, registeredDate, method, paymentComment, postedToFinance: true, updatedAt: now }, $inc: { revision: 1 },
         }, { session });
         if (!payment) {
           return Boolean(await futurePayments().findOne({
-            ...identity, revision: Number(revision) + 1, registeredDate, method, postedToFinance: true,
+            ...identity, ...actualFields, revision: Number(revision) + 1, registeredDate, method, paymentComment, postedToFinance: true,
           }, { session, projection: { _id: 1 } }));
         }
+        const usdRate = actual ? actual.usdRate : payment.usdRate;
+        const ledgerAmount = actual ? Decimal128.fromString(actual.amount.toString()) : payment.sourceAmount ?? payment.amount;
         await financeEntries().insertOne({
-          _id: id, futurePaymentId: id, name: payment.purpose, counterparty: payment.payee, amount: payment.amount,
-          currency: "UZS", kind: "expense", method, date: registeredDate, revision: 0,
+          _id: id, futurePaymentId: id, name: payment.purpose, counterparty: payment.payee, amount: ledgerAmount, usdRate, paymentComment,
+          currency: usdRate ? "USD" : "UZS", kind: "expense", method, date: registeredDate, revision: 0,
           createdAt: now, updatedAt: now, createdBy: actor._id, updatedBy: actor._id,
         }, { session });
         await recordActivity(actor, { area: "finance", change: "activityCreated", title: payment.purpose }, session);
