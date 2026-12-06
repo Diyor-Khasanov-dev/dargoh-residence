@@ -124,8 +124,42 @@ export async function listFinance(query: FinanceQuery, size: number, locale: str
   return (await financeCursor(query, locale, legacyUsdRate, size).toArray()).map((entry) => toEntry(entry, legacyUsdRate));
 }
 
-export async function* exportFinance(query: FinanceQuery, locale: string, legacyUsdRate: number | null) {
-  for await (const entry of financeCursor(query, locale, legacyUsdRate)) yield toEntry(entry, legacyUsdRate);
+export type FinanceLedgerEntry = FinanceEntry & { balanceUzs: string | null; amountUzs: string | null };
+
+function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number | null, size?: number) {
+  const byAmount = query.sort === "largest" || query.sort === "smallest";
+  const oldest = query.sort === "oldest";
+  const dateOrder = { date: oldest ? 1 : -1, createdAt: oldest ? 1 : -1, _id: oldest ? 1 : -1 } as const;
+  const sort: Sort = byAmount ? { missingRate: 1, sortAmount: query.sort === "largest" ? -1 : 1, ...dateOrder }
+    : query.sort === "name" ? { name: 1, ...dateOrder } : dateOrder;
+  const window = { documents: ["unbounded", "current"] };
+  return financeEntries().aggregate<FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }>([
+    { $match: financeFilter(query) },
+    { $set: { sortAmount: uzsAmount(legacyUsdRate) } },
+    { $set: { missingRate: { $eq: ["$sortAmount", null] } } },
+    { $setWindowFields: {
+      sortBy: { date: 1, createdAt: 1, _id: 1 },
+      output: {
+        cumulative: { $sum: { $cond: [{ $eq: ["$kind", "expense"] }, { $multiply: [-1, "$sortAmount"] }, "$sortAmount"] }, window },
+        unrated: { $sum: { $cond: ["$missingRate", 1, 0] }, window },
+      },
+    } },
+    { $sort: sort },
+    ...(size === undefined ? [] : [{ $skip: (query.page - 1) * size }, { $limit: size + 1 }]),
+    { $project: { ...projection, sortAmount: 1, balanceUzs: { $cond: [{ $gt: ["$unrated", 0] }, null, "$cumulative"] } } },
+  ], { allowDiskUse: true, ...(query.sort === "name" ? { collation: { locale, strength: 2 } } : {}) });
+}
+
+function ledgerEntry(entry: FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }, rate: number | null): FinanceLedgerEntry {
+  return { ...toEntry(entry, rate), amountUzs: entry.sortAmount?.toString().replace(/\.0+$/, "") ?? null, balanceUzs: entry.balanceUzs?.toString().replace(/\.0+$/, "") ?? null };
+}
+
+export async function listFinanceLedger(query: FinanceQuery, size: number, locale: string, rate: number | null) {
+  return (await ledgerCursor(query, locale, rate, size).toArray()).map(entry => ledgerEntry(entry, rate));
+}
+
+export async function* exportFinance(query: FinanceQuery, locale: string, rate: number | null) {
+  for await (const entry of ledgerCursor(query, locale, rate)) yield ledgerEntry(entry, rate);
 }
 
 export async function findFinance(id: string, legacyUsdRate: number | null) {

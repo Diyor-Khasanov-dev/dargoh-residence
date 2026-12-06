@@ -71,6 +71,10 @@ The notification bell and inbox show in-app reminders starting three calendar da
 
 ## Table exports
 
+Finance keeps each dated operation on its own numbered row with separate income and expense columns. The opposite amount cell is blank. Running balances use the filtered ledger in date order and are shown in UZS. Sorting and pagination preserve the balance attached to each operation. When an exchange rate is unavailable, affected balances show a dash.
+
+In Warehouse, accountants see dated stock movements with the balance after each movement. Warehousemen see receipts, issues and on-hand stock grouped by product within each factory, with detailed movements available from the product page. Factory and movement exports match their tables.
+
 Every table in the dashboard has a sort control and an Excel export. Exports include all matching rows in the displayed order across pages. Clearing filters exports the full set that the signed-in role can view. Finance, Debts, and Future Payments exports are available to directors and accountants. Workers export is director-only. Warehouse and product movements exports are available to warehousemen, accountants, and directors. Suppliers export their own supplies, and warehousemen export their assigned supplies. Requests exports are available to all staff.
 
 ## Backend API for web and mobile

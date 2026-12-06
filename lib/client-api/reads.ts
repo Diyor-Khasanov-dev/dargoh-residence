@@ -18,7 +18,7 @@ import { authCollections } from "../database";
 import { activeDebt, findDebtPayments, debts, findDebts, listCreditors, type DebtRecord } from "../debt-data";
 import { debtAmounts, parseDebtQuery } from "../debts";
 import { financePeriodBounds, parseFinanceQuery, toUzsMinorUnits } from "../finance";
-import { financeTotals, findFinance, getLegacyUsdRate, listFinance } from "../finance-data";
+import { financeTotals, findFinance, getLegacyUsdRate, listFinanceLedger } from "../finance-data";
 import { findPayments, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
 import { findRequest, findRequests, pendingRequest, warehouseRequests } from "../request-data";
@@ -27,7 +27,7 @@ import { supplyOrders, supplyStatuses, supplyTotal, type SupplyExpense } from ".
 import { unitScale } from "../quantity";
 import { tableOrder } from "../table-query";
 import { factories } from "../warehouse-factories";
-import { getMovementCounts, getProduct, getProducts, warehouseRows } from "../warehouse-data";
+import { getMovementCounts, getProduct, getProducts, warehouseLedger, warehouseRows } from "../warehouse-data";
 import { isWarehouseId, movementQuery, stockStatus, visibleMovements, warehouseOrders, warehouseView } from "../warehouse";
 import { requestOrders } from "../warehouse-requests";
 import { findWorker, findWorkers } from "../worker-data";
@@ -78,12 +78,12 @@ export const reads: readonly Endpoint[] = [
   read("profile", staff, "Read your identity, role and profile revision.", ({ account }) => ({
     id: account._id, fullName: account.fullName ?? null, username: account.username ?? "director", role: account.role, revision: account.revision ?? null,
   })),
-  read("finance", financeRoles, "Read ledger entries. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
+  read("finance", financeRoles, "Read individual dated ledger entries with chronological UZS balances across the filtered results. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
     async ({ query, locale }) => {
       const rate = await getLegacyUsdRate();
       if (query.id) return nonNull(await findFinance(recordId(query), rate));
       const page = pageNumber(query);
-      return pageOf(await listFinance({ ...parseFinanceQuery(query), page }, pageSize, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", rate), page);
+      return pageOf(await listFinanceLedger({ ...parseFinanceQuery(query), page }, pageSize, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", rate), page);
     }, "?method=transfer&sort=newest&start=2026-12-01&end=2026-12-05&page=1"),
   read("finance/summary", financeRoles, "Get UZS income, expenses and net balance by payment method and overall. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
     async ({ query }) => {
@@ -143,9 +143,18 @@ export const reads: readonly Endpoint[] = [
         return { ...product, status: stockStatus(product), movements: pageOf(rows.slice((page - 1) * pageSize, page * pageSize + 1), page) };
       }
       if (query.factory) nonNull(await factories().findOne({ _id: query.factory }, { projection: { _id: 1 } }));
-      const rows = warehouseRows(await getProducts(query.factory || (query.stock === "unassigned" ? null : undefined)), locale, warehouseView(account.role, query.view), tableOrder(warehouseOrders, query.order));
+      const rows = warehouseRows(await getProducts(query.factory || (query.stock === "unassigned" ? null : undefined), true), locale, warehouseView(account.role, query.view), tableOrder(warehouseOrders, query.order));
       return pageOf(rows.slice((page - 1) * pageSize, page * pageSize + 1).map(row => ({ ...row, status: stockStatus(row) })), page);
     }, "?view=lowStock&order=status"),
+  read("warehouse/ledger", stockRoles, "Read dated stock movements with a quantity balance after each movement. Filter by factory, kind and newest or oldest order.",
+    async ({ query }) => {
+      const page = pageNumber(query);
+      if (query.factory) nonNull(await factories().findOne({ _id: query.factory }, { projection: { _id: 1 } }));
+      const { kind, order } = movementQuery(query);
+      const rows = await warehouseLedger({ factory: query.factory, kind, order: order === "oldest" ? "oldest" : undefined },
+        { skip: (page - 1) * pageSize, limit: pageSize + 1 }).toArray();
+      return pageOf(rows, page);
+    }, "?kind=receipt&order=oldest"),
   read("warehouse/overview", warehousemen, "Get stock counts and receipt/issue quantities grouped by day and unit for seven business-calendar dates.",
     async () => {
       const today = employmentToday();
@@ -218,7 +227,7 @@ export const reads: readonly Endpoint[] = [
       return debtExport(request);
     }, "?creditor=Supplier&status=debtUnpaid"),
   read("future-payments/export", financeRoles, "Download matching payment plans. Filters match the plans list.", ({ request }) => paymentExport(request), "?status=paymentPlanned"),
-  read("warehouse/export", stockRoles, "Download filtered inventory for your role. Pass factory for one factory, or stock=unassigned for legacy stock.", ({ request }) => warehouseExport(request), "?order=status"),
+  read("warehouse/export", stockRoles, "Download filtered inventory for your role. Pass factory for one factory, stock=unassigned for legacy stock, or ledger=1 for dated rows (supports kind and order).", ({ request }) => warehouseExport(request), "?order=status"),
   read("warehouse/movements/export", stockRoles, "Download movements for a product. Require id; supports kind and order.",
     async ({ request, query }) => {
       const id = recordId(query);

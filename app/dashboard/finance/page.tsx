@@ -8,7 +8,7 @@ import { paymentUrl } from "@/lib/future-payments";
 import { debtUrl } from "@/lib/debts";
 import { approvalStatus } from "@/lib/approval-data";
 import { RouteDialog } from "@/app/ui/route-dialog";
-import { financeTotals, findFinance, getLegacyUsdRate, listFinance, requireFinance } from "@/lib/finance-data";
+import { financeTotals, findFinance, getLegacyUsdRate, listFinanceLedger, requireFinance } from "@/lib/finance-data";
 import { financePeriodBounds, financePeriods, financeUrl, parseFinanceQuery, paymentMethods, rateField, financeMoney, financeSummary } from "@/lib/finance";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
@@ -37,7 +37,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
   const legacyUsdRate = await getLegacyUsdRate();
   const importOpen = selection === "import";
   const [entries, totals, entry] = await Promise.all([
-    listFinance(query, pageSize, locale, legacyUsdRate),
+    listFinanceLedger(query, pageSize, locale, legacyUsdRate),
     financeTotals(bounds, legacyUsdRate),
     selection && /^[0-9a-f-]{36}$/.test(selection) ? findFinance(selection, legacyUsdRate) : null,
   ]);
@@ -116,16 +116,18 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
         </FilterPanel>
         {query.start && query.end && query.start > query.end && <p className="form-error" role="alert">{t.invalidDateRange}</p>}
         <h2 id="finance-entries-heading" className="finance-section-title">{t.operationHistory}</h2>
+        {entries.length > 0 && <p className="field-help finance-rate-note">{t.financeBalanceHelp}</p>}
         {entries.length ? (
           <div className="records-table-wrap" role="region" aria-label={t.entries} tabIndex={0}>
             <table className="records-table finance-table" role="table">
               <thead role="rowgroup"><tr role="row">
-                {([t.entryName, t.entryKind, t.counterparty, t.paymentMethod, t.date, t.amount]).map((label) =>
+                {(["№", t.entryName, t.date, t.income, t.expense, `${t.balance} (UZS)`, t.counterparty, t.paymentMethod]).map((label) =>
                   <th key={label} scope="col" role="columnheader">{label}</th>)}
               </tr></thead>
               <tbody role="rowgroup">
-                {entries.slice(0, pageSize).map((item) => (
+                {entries.slice(0, pageSize).map((item, index) => (
                   <tr key={item._id} role="row">
+                    <td role="cell" className="ledger-number"><span className="record-mobile-label" aria-hidden="true">№</span>{(query.page - 1) * pageSize + index + 1}</td>
                     <th scope="row" role="rowheader">
                       {item.futurePaymentId ? <>
                         <Link href={paymentUrl(undefined, item.futurePaymentId)} className="worker-name-link">{item.name}</Link>
@@ -137,17 +139,24 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
                         <span className="worker-name">{item.name}</span><ChevronRight size={15} aria-hidden="true" />
                       </Link> : item.name}
                     </th>
-                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.entryKind}</span>{t[item.kind]}</td>
+                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{dateFormat.format(new Date(item.date))}</td>
+                    {(["income", "expense"] as const).map(kind => (
+                      <td key={kind} role="cell" className="finance-amount ledger-amount" data-kind={kind} data-empty={item.kind !== kind}>
+                        {item.kind === kind && <>
+                          <span className="record-mobile-label" aria-hidden="true">{t[kind]}</span>
+                          <span>{money(BigInt(item.amount), item.currency)}</span>
+                          {item.currency === "USD" && <small className="field-help finance-entry-rate">
+                            {item.usdRate ? `1 USD = ${rateField(item.usdRate)} UZS` : t.financeRateMissing}
+                          </small>}
+                        </>}
+                      </td>
+                    ))}
+                    <td role="cell" className="ledger-amount">
+                      <span className="record-mobile-label" aria-hidden="true">{t.balance} (UZS)</span>
+                      {money(item.balanceUzs === null ? null : BigInt(item.balanceUzs))}
+                    </td>
                     <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.counterparty}</span>{item.counterparty ?? "—"}</td>
                     <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{t[item.method]}{item.paymentComment && <small className="field-help finance-entry-rate">{item.paymentComment}</small>}</td>
-                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{dateFormat.format(new Date(item.date))}</td>
-                    <td role="cell" className="finance-amount" data-kind={item.kind}>
-                      <span className="record-mobile-label" aria-hidden="true">{t.amount}</span>
-                      <span>{item.kind === "income" ? "+" : "−"}{money(BigInt(item.amount), item.currency)}</span>
-                      {item.currency === "USD" && <small className="field-help finance-entry-rate">
-                        {item.usdRate ? `1 USD = ${rateField(item.usdRate)} UZS` : t.financeRateMissing}
-                      </small>}
-                    </td>
                   </tr>
                 ))}
               </tbody>
