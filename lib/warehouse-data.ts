@@ -63,14 +63,14 @@ export function warehouseRows(products: ProductSummary[], locale: string, view?:
 
 type ProductDetails = ProductSummary & {
   revision: number;
-  movements: Array<Pick<Movement, "id" | "kind" | "quantity" | "createdAt" | "supplyId" | "destination" | "entered">>;
+  movements: Array<Pick<Movement, "id" | "kind" | "quantity" | "createdAt" | "supplyId" | "destination" | "entered" | "transport">>;
 };
 
 export function getProduct(id: string) {
   return warehouseProducts().findOne<ProductDetails>({ _id: id }, {
     projection: {
       name: 1, unit: 1, revision: 1, threshold: 1, quantity: 1, factoryId: 1,
-      "movements.id": 1, "movements.kind": 1, "movements.quantity": 1, "movements.createdAt": 1, "movements.supplyId": 1, "movements.destination": 1, "movements.entered": 1,
+      "movements.id": 1, "movements.kind": 1, "movements.quantity": 1, "movements.createdAt": 1, "movements.supplyId": 1, "movements.destination": 1, "movements.entered": 1, "movements.transport": 1,
     },
   });
 }
@@ -94,7 +94,7 @@ export async function getStockUnits(nameKeys: string[]) {
 
 export type WarehouseLedgerRow = Pick<Product, "name" | "unit" | "factoryId"> & {
   _id: string;
-  movement: Pick<Movement, "id" | "createdAt" | "kind" | "quantity" | "destination" | "entered">;
+  movement: Pick<Movement, "id" | "createdAt" | "kind" | "quantity" | "destination" | "entered" | "transport">;
   balance: number;
 };
 
@@ -117,7 +117,7 @@ export function warehouseLedger(query: { factory?: string; kind?: MovementKind; 
     { $project: {
       name: 1, unit: 1, factoryId: 1, balance: 1,
       movement: { id: "$movements.id", createdAt: "$movements.createdAt", kind: "$movements.kind",
-        quantity: "$movements.quantity", destination: "$movements.destination", entered: "$movements.entered" },
+        quantity: "$movements.quantity", destination: "$movements.destination", entered: "$movements.entered", transport: "$movements.transport" },
     } },
   ], { allowDiskUse: true });
 }

@@ -1205,3 +1205,13 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
   .records-table td.ledger-amount[data-empty="true"] { display: none; }
   .records-table tbody tr:has(.ledger-number) > th { grid-row: 1; }
 }
+
+.movement-transport { margin: 0; }
+.movement-transport dt { color: var(--muted); font-size: .75rem; }
+.movement-transport dd { margin: 0 0 .3rem; overflow-wrap: anywhere; }
+.movement-transport div:last-child dd { margin-bottom: 0; }
+
+@container dashboard (width < 49rem) {
+  .records-table td.transport-cell { grid-column: 1 / -1; }
+  .movement-transport { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+}

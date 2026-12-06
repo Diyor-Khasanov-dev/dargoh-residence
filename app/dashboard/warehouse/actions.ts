@@ -9,7 +9,7 @@ import { parseQuantity, stockQuantity, units } from "@/lib/quantity";
 import type { MessageKey } from "@/lib/messages";
 import { ensureProductIndex, requireWarehouseman, warehouseProducts } from "@/lib/warehouse-data";
 import { appendStock, stockTransaction } from "@/lib/stock-write";
-import { factoryUrl, inventoryQuantity, isWarehouseId, movementKinds, productName, productUrl, scopedProductKey, stockDestination, warehousePath } from "@/lib/warehouse";
+import { factoryUrl, inventoryQuantity, isWarehouseId, movementKinds, movementTransport, productName, productUrl, scopedProductKey, stockDestination, transportFields, warehousePath } from "@/lib/warehouse";
 import { requireDirector } from "@/lib/worker-data";
 import { employmentToday } from "@/lib/workers";
 
@@ -131,10 +131,11 @@ export async function createMovement(_previous: State, form: FormData): Promise<
   if ((factoryId && !isWarehouseId(factoryId)) || !isWarehouseId(movementId) || !name || !kind || !unit || quantity === null) return { error: "checkFields" };
 
   const destination = kind === "issue" ? stockDestination(form) : null;
-  if (kind === "issue" && !destination) return { error: "checkFields" };
+  const transport = movementTransport(form);
+  if (!transport || (kind === "issue" && !destination)) return { error: "checkFields" };
 
   const movement = {
-    id: movementId, kind, quantity, ...(destination ? { destination } : {}), day: employmentToday(), createdAt: new Date(), createdBy: account._id,
+    id: movementId, kind, quantity, ...(Object.keys(transport).length ? { transport } : {}), ...(destination ? { destination } : {}), day: employmentToday(), createdAt: new Date(), createdBy: account._id,
   };
   let productId: string | undefined;
 
@@ -183,11 +184,17 @@ export async function changeMovement(_previous: State, form: FormData): Promise<
       const unit = units.find((value) => value === form.get("unit"));
       const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
       const destination = kind === "issue" ? stockDestination(form) : null;
-      if (!kind || !unit || quantity === null || (kind === "issue" && !destination)) return { error: "checkFields" };
+      const transport = movementTransport(form);
+      if (!transport || !kind || !unit || quantity === null || (kind === "issue" && !destination)) return { error: "checkFields" };
       const normalized = stockQuantity(quantity, unit, stockUnit, text(form, "factor"), text(form, "conversionUnit"));
       if ("error" in normalized) return { error: normalized.error };
-      const { id, day, createdAt, createdBy } = entries[position];
-      entries[position] = { id, day, createdAt, createdBy, kind, ...normalized, ...(destination ? { destination } : {}) };
+      const { id, day, createdAt, createdBy, transport: previousTransport } = entries[position];
+      const updatedTransport = { ...previousTransport };
+      for (const key of transportFields) {
+        if (transport[key]) updatedTransport[key] = transport[key];
+        else if (form.has(key)) delete updatedTransport[key];
+      }
+      entries[position] = { id, day, createdAt, createdBy, kind, ...normalized, ...(Object.keys(updatedTransport).length ? { transport: updatedTransport } : {}), ...(destination ? { destination } : {}) };
     }
 
     const onHand = inventoryQuantity(entries);

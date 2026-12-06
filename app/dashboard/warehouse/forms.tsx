@@ -5,12 +5,12 @@ import { startTransition, useActionState, useState, type FormEvent } from "react
 import { Dropdown } from "@/app/ui/dropdown";
 import { parseQuantity, quantityField, units, type Unit } from "@/lib/quantity";
 import { messages, type Locale } from "@/lib/messages";
-import { movementKinds, productName, productUrl, type Movement, type Product } from "@/lib/warehouse";
+import { transportFieldMaxLength, transportFields, movementKinds, productName, productUrl, type Movement, type Product } from "@/lib/warehouse";
 import { ConversionField, DestinationFields } from "./stock-fields";
 import { changeMovement, createMovement, deleteProduct, saveProduct, saveStockMinimum } from "./actions";
 
 type Details = Pick<Product, "_id" | "name" | "revision" | "unit">;
-type EditableMovement = Pick<Movement, "id" | "kind" | "quantity" | "destination" | "entered">;
+type EditableMovement = Pick<Movement, "id" | "kind" | "quantity" | "destination" | "entered" | "transport">;
 
 function TargetFields({ id, revision, page }: { id: string; revision?: number; page?: number }) {
   return <>
@@ -140,6 +140,10 @@ export function MovementForm({ locale, id, closeUrl, product, movement, page, su
         <ConversionField locale={locale} unit={unit} stockUnit={stockUnit} quantity={parseQuantity(quantity, unit)}
           initial={movement?.entered?.unit === unit ? movement.entered.factor : undefined} />
       </div>}
+      {transportFields.map(key => <div key={key} className="setting-row">
+        <label htmlFor={`movement-${key}`}>{t[key]}</label>
+        <input id={`movement-${key}`} name={key} maxLength={transportFieldMaxLength[key]} defaultValue={movement?.transport?.[key]} />
+      </div>)}
       {kind === "issue" && <DestinationFields locale={locale} initial={movement?.destination} />}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
