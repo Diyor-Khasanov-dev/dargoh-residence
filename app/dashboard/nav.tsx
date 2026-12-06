@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { WorkerProfile } from "./worker-profile";
-import { ApprovalBadge } from "./approvals/badge";
+import { ApprovalBadge, CountBadge, NotificationBell, useBadgeCount } from "./approvals/badge";
 import { approvalsPath } from "@/lib/approvals";
 import { signOut } from "./sign-out";
 
@@ -30,6 +30,7 @@ const destinations = [
   { href: supplyPath, label: "supply", icon: Truck },
   { href: requestsPath, label: "requests", icon: ClipboardList },
   { href: approvalsPath, label: "approvals", icon: ClipboardCheck },
+  { href: notificationsPath, label: "notifications", icon: Bell },
   { href: "/dashboard/workers", label: "workers", icon: UsersRound },
 ] as const;
 
@@ -48,9 +49,11 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
     : pathname.startsWith("/dashboard/settings") ? t[role === "director" ? "settings" : "profile"]
       : t[currentDestination?.label ?? "dashboard"];
   const home = role === "director" ? financePath : "/dashboard";
+  const notificationCount = useBadgeCount(canViewFinance(role) ? "/api/activity-count" : undefined);
   const links = destinations.filter(({ label }) => {
     if (label === "dashboard") return role !== "director";
     if (label === "workers" || label === "approvals") return role === "director";
+    if (label === "notifications") return canViewFinance(role);
     if (label === "finance" || label === "debts" || label === "futurePayments") return canViewFinance(role);
     if (label === "warehouse") return canViewWarehouse(role);
     return true;
@@ -82,15 +85,17 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
 
   function renderMenu(id: string, onNavigate?: () => void) {
     const badgeId = `${id}-approval-count`;
+    const unreadId = `${id}-notification-count`;
     return (
       <div id={id} className="sidebar-menu">
         <nav className="dashboard-nav" aria-label={t.dashboard}>
           {links.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-label={t[label]} title={t[label]} onNavigate={onNavigate}
               aria-current={currentDestination?.href === href ? "page" : undefined}
-              aria-describedby={label === "approvals" ? badgeId : undefined}>
+              aria-describedby={label === "approvals" ? badgeId : label === "notifications" && notificationCount > 0 ? unreadId : undefined}>
               <span className="nav-icon">
                 <Icon aria-hidden="true" />
+                {label === "notifications" && <CountBadge id={unreadId} label={t.activityUnread} count={notificationCount} />}
                 {label === "approvals" && <ApprovalBadge id={badgeId} label={t.approvalPending} />}
               </span>
               <span className="sidebar-label">{t[label]}</span>
@@ -128,8 +133,9 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
         <div className="topbar-actions">
           {languageSwitch}
           {canViewFinance(role) && <Link href={notificationsPath} className="topbar-control topbar-notifications"
-            aria-label={t.notifications} aria-describedby="finance-activity-count" title={t.notifications} aria-current={pathname === notificationsPath ? "page" : undefined}>
-            <ApprovalBadge id="finance-activity-count" label={t.activityUnread} endpoint="/api/activity-count" bell />
+            aria-label={t.notifications} aria-describedby={notificationCount > 0 ? "finance-activity-count" : undefined} title={t.notifications} aria-current={pathname === notificationsPath ? "page" : undefined}>
+            <NotificationBell count={notificationCount} />
+            <CountBadge id="finance-activity-count" label={t.activityUnread} count={notificationCount} />
           </Link>}
           {role === "director" ? <Link href="/dashboard/settings" className="topbar-profile" aria-label={t.settings} title={t.settings}
             aria-current={pathname === "/dashboard/settings" ? "page" : undefined}>

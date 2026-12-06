@@ -4,7 +4,7 @@ import { unitScale } from "@/lib/quantity";
 import { tableWorkbook, workbookRows } from "@/lib/table-export";
 import { tableOrder } from "@/lib/table-query";
 import { getFactories } from "@/lib/warehouse-factories";
-import { movementQuery, stockStatus, warehouseOrders, warehouseView } from "@/lib/warehouse";
+import { movementQuery, stockStatus, transportFields, warehouseOrders, warehouseView } from "@/lib/warehouse";
 import { getProducts, requireWarehouseAccess, warehouseLedger, warehouseRows } from "@/lib/warehouse-data";
 
 export async function GET(request: Request) {
@@ -21,14 +21,15 @@ export async function GET(request: Request) {
     let number = 0;
     return tableWorkbook(request, "dargoh-warehouse-ledger", t.stockMovement, [
       { header: "№", width: 8 }, { header: t.productName, width: 32 }, { header: t.date, width: 16 },
-      ...[t.receipt, t.issue, t.balance, t.unit, t.factoryName].map(header => ({ header, width: 22 })),
+      ...[t.receipt, t.issue, t.balance, t.unit, t.factoryName, ...transportFields.map(key => t[key])].map(header => ({ header, width: 22 })),
     ], workbookRows(warehouseLedger({ factory: factory ?? undefined, kind, order: order === "oldest" ? "oldest" : undefined }), row => {
       const unit = row.unit ?? "pieces";
       const scale = unitScale(unit);
       return [++number, row.name, date.format(row.movement.createdAt),
         row.movement.kind === "receipt" ? row.movement.quantity / scale : null,
         row.movement.kind === "issue" ? row.movement.quantity / scale : null,
-        row.balance / scale, t[unit], row.factoryId ? names.get(row.factoryId) : t.unassignedStock];
+        row.balance / scale, t[unit], row.factoryId ? names.get(row.factoryId) : t.unassignedStock,
+        ...transportFields.map(key => row.movement.transport?.[key])];
     }));
   }
   const products = await getProducts(factory ?? (params.get("stock") === "unassigned" ? null : undefined), true);

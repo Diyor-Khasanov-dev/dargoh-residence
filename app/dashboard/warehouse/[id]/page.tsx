@@ -14,6 +14,7 @@ import { messages } from "@/lib/messages";
 import { getProduct, requireWarehouseAccess } from "@/lib/warehouse-data";
 import { factories } from "@/lib/warehouse-factories";
 import { factoryUrl, isWarehouseId, movementKinds, movementOrders, movementQuery, productUrl, stockStatus, visibleMovements } from "@/lib/warehouse";
+import { TransportDetails } from "../transport";
 import { MovementForm, ProductForm, StockDelete, StockMinimumForm } from "../forms";
 
 const pageSize = 25;
@@ -50,7 +51,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const deletingProduct = selection === "remove" && product.movements.length === 0;
   if (selection && selection !== "new" && selection !== "product" && (!current || current.supplyId) && !deletingProduct) redirect(closeUrl);
   const details = { _id: id, name: product.name, unit, threshold: product.threshold, revision: product.revision };
-  const movement = current && { id: current.id, kind: current.kind, quantity: current.quantity, destination: current.destination, entered: current.entered };
+  const movement = current && { id: current.id, kind: current.kind, quantity: current.quantity, destination: current.destination, transport: current.transport, entered: current.entered };
   const approvalTarget: ApprovalTarget | null = deletingProduct || selection === "product"
     ? { scope: "product", id, revision: product.revision, operation: deletingProduct ? "delete" : "edit" }
     : current ? { scope: "movement", id: current.id, productId: id, revision: product.revision, operation: removing ? "delete" : "edit" }
@@ -98,7 +99,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <div className="records-table-wrap" role="region" aria-label={t.stockMovement} tabIndex={0}>
             <table className="records-table" role="table">
               <thead role="rowgroup"><tr role="row">
-                {["№", t.productName, t.date, t.receipt, t.issue, t.balance, t.stockDestination].map((title) => <th key={title} scope="col" role="columnheader">{title}</th>)}
+                {["№", t.productName, t.date, t.receipt, t.issue, t.balance, t.stockDestination, t.movementTransport].map((title) => <th key={title} scope="col" role="columnheader">{title}</th>)}
               </tr></thead>
               <tbody role="rowgroup">
                 {visible.map((item, index) => (
@@ -124,6 +125,10 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                       {item.destination ? <>{item.destination.recipient}<small className="field-help finance-entry-rate">
                         {t.destinationBlock} {item.destination.block} · {t.destinationFloor} {item.destination.floor}
                       </small></> : "—"}
+                    </td>
+                    <td role="cell" className="transport-cell">
+                      <span className="record-mobile-label" aria-hidden="true">{t.movementTransport}</span>
+                      <TransportDetails locale={locale} transport={item.transport} />
                     </td>
                   </tr>
                 ))}

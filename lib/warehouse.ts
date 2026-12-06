@@ -29,6 +29,23 @@ export function stockDestination(form: FormData): StockDestination | null {
     ? { block, floor, recipient } : null;
 }
 
+export const transportFields = ["registrationNumber", "vehicleType", "vehicleNumber"] as const;
+export const transportFieldMaxLength = { registrationNumber: 40, vehicleType: 80, vehicleNumber: 40 } as const;
+export type MovementTransport = Partial<Record<typeof transportFields[number], string>>;
+
+export function movementTransport(form: FormData): MovementTransport | null {
+  const transport: MovementTransport = {};
+  for (const key of transportFields) {
+    const value = form.get(key);
+    if (value === null) continue;
+    if (typeof value !== "string" || /[\p{Cc}]/u.test(value)) return null;
+    const normalized = value.trim().replace(/\s+/gu, " ");
+    if (normalized.length > transportFieldMaxLength[key]) return null;
+    if (normalized) transport[key] = normalized;
+  }
+  return transport;
+}
+
 export type Movement = {
   id: string;
   kind: MovementKind;
@@ -38,6 +55,7 @@ export type Movement = {
   createdBy: string;
   supplyId?: string;
   destination?: StockDestination;
+  transport?: MovementTransport;
   entered?: EnteredQuantity;
 };
 

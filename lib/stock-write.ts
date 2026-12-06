@@ -5,7 +5,7 @@ import { MongoServerError, type ClientSession } from "mongodb";
 import { databaseTransaction } from "./database";
 import type { MessageKey } from "./messages";
 import { stockQuantity, units, type Unit } from "./quantity";
-import { inventoryQuantity, scopedProductKey, type Movement } from "./warehouse";
+import { inventoryQuantity, scopedProductKey, transportFields, type Movement } from "./warehouse";
 import { factories } from "./warehouse-factories";
 import { ensureProductIndex, warehouseProducts } from "./warehouse-data";
 
@@ -52,7 +52,8 @@ export async function appendStock(name: { name: string; nameKey: string }, unit:
     if (existing.kind !== movement.kind || existing.quantity !== stored.quantity ||
         existing.createdBy !== movement.createdBy || existing.supplyId !== movement.supplyId ||
         existing.destination?.block !== stored.destination?.block || existing.destination?.floor !== stored.destination?.floor ||
-        existing.destination?.recipient !== stored.destination?.recipient || existing.entered?.unit !== stored.entered?.unit ||
+        existing.destination?.recipient !== stored.destination?.recipient ||
+        transportFields.some(key => existing.transport?.[key] !== stored.transport?.[key]) || existing.entered?.unit !== stored.entered?.unit ||
         existing.entered?.quantity !== stored.entered?.quantity || existing.entered?.factor !== stored.entered?.factor) {
       return { error: "warehouseChanged" };
     }

@@ -129,7 +129,7 @@ export const reads: readonly Endpoint[] = [
       }
       return pageOf((await cursorPage(cursor, page)).map(payment => ({ ...payment, status: paymentStatus(payment, today) })), page);
     }, "?status=paymentPlanned&method=transfer&order=deadlineAscending"),
-  read("warehouse/factories", stockRoles, "List named factories. Use the factory id to filter stock and exports.",
+  read("warehouse/factories", stockRoles, "List named sellers. Use the factory id to filter stock and exports.",
     async ({ query }) => {
       const page = pageNumber(query);
       return pageOf(await cursorPage(factories().find({}, { projection: { name: 1, revision: 1 } }).sort({ name: 1, _id: 1 }), page), page);
@@ -146,7 +146,7 @@ export const reads: readonly Endpoint[] = [
       const rows = warehouseRows(await getProducts(query.factory || (query.stock === "unassigned" ? null : undefined), true), locale, warehouseView(account.role, query.view), tableOrder(warehouseOrders, query.order));
       return pageOf(rows.slice((page - 1) * pageSize, page * pageSize + 1).map(row => ({ ...row, status: stockStatus(row) })), page);
     }, "?view=lowStock&order=status"),
-  read("warehouse/ledger", stockRoles, "Read dated stock movements with a quantity balance after each movement. Filter by factory, kind and newest or oldest order.",
+  read("warehouse/ledger", stockRoles, "Read dated stock movements with vehicle details and a quantity balance after each movement. Filter by factory, kind and newest or oldest order.",
     async ({ query }) => {
       const page = pageNumber(query);
       if (query.factory) nonNull(await factories().findOne({ _id: query.factory }, { projection: { _id: 1 } }));

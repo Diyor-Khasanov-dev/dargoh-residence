@@ -4,6 +4,7 @@ import { messages, type Locale } from "@/lib/messages";
 import { formatQuantity } from "@/lib/quantity";
 import { tablePage, tableUrl } from "@/lib/table-query";
 import { movementKinds, movementQuery, productUrl, warehousePath } from "@/lib/warehouse";
+import { TransportDetails } from "./transport";
 import { warehouseLedger } from "@/lib/warehouse-data";
 
 export async function WarehouseLedger({ locale, params, factory, factoryNames }: {
@@ -36,7 +37,7 @@ export async function WarehouseLedger({ locale, params, factory, factoryNames }:
     {entries.length ? <div className="records-table-wrap" role="region" aria-label={t.stockMovement} tabIndex={0}>
       <table className="records-table" role="table">
         <thead role="rowgroup"><tr role="row">
-          {["№", t.productName, t.date, t.receipt, t.issue, t.balance, t.factoryName].map(label =>
+          {["№", t.productName, t.date, t.receipt, t.issue, t.balance, t.factoryName, t.movementTransport].map(label =>
             <th key={label} role="columnheader" scope="col">{label}</th>)}
         </tr></thead>
         <tbody role="rowgroup">{entries.slice(0, size).map((row, index) => {
@@ -51,6 +52,9 @@ export async function WarehouseLedger({ locale, params, factory, factoryNames }:
             </td>)}
             <td role="cell" className="ledger-amount"><span className="record-mobile-label" aria-hidden="true">{t.balance}</span>{quantity(row.balance)}</td>
             <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.factoryName}</span>{row.factoryId ? factoryNames.get(row.factoryId) : t.unassignedStock}</td>
+            <td role="cell" className="transport-cell"><span className="record-mobile-label" aria-hidden="true">{t.movementTransport}</span>
+              <TransportDetails locale={locale} transport={movement.transport} />
+            </td>
           </tr>;
         })}</tbody>
       </table>
