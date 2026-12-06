@@ -11,11 +11,13 @@ import { approvalStatus } from "@/lib/approval-data";
 import { authCollections } from "@/lib/database";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
-import { formatQuantity, unitScale } from "@/lib/quantity";
+import { formatQuantity } from "@/lib/quantity";
 import { availableWarehousemen, findSupply, requireSupplyAccess, supplyExpenses, visibleSupply } from "@/lib/supply-data";
-import { supplyMoney, supplyTotal, supplyOrders, supplyPath, supplyStatuses } from "@/lib/supply";
+import { supplyAmount, supplyMeasurements, supplyMoney, supplyOrders, supplyPath, supplyStatuses } from "@/lib/supply";
 import { getStockUnits } from "@/lib/warehouse-data";
-import { isWarehouseId, productName } from "@/lib/warehouse";
+import { debtUrl } from "@/lib/debts";
+import { supplySettlements } from "@/lib/supply-settlements";
+import { isWarehouseId, productName, transportFields } from "@/lib/warehouse";
 import { employmentToday } from "@/lib/workers";
 import { SupplyDelete, SupplyForm, SupplyVerify } from "./form";
 import { InvoiceViewer } from "./invoice-viewer";
@@ -66,7 +68,11 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
     fullName ? [{ value: _id, label: fullName }] : []);
   const numberLocale = locale === "ru" ? "ru-RU" : "uz-Latn-UZ";
   const dateFormat = new Intl.DateTimeFormat(numberLocale, { dateStyle: "medium", timeZone: "UTC" });
-  const labels = [t.supplyNumber, t.date, t.purchaseProduct, t.quantity, t.unitPrice, t.supplyTotal, t.supplyFrom, t.supplyRecipient, t.supplyInvoice, t.status];
+  const canSeeDebt = actor.role !== "warehouseman";
+  const settlements = await supplySettlements(canSeeDebt ? entries.slice(0, pageSize).flatMap(entry => entry.debtId ? [entry.debtId] : []) : []);
+  const labels = [t.supplyNumber, t.date, t.purchaseProduct, ...transportFields.map(key => t[key]),
+    t.quantity, t.supplyTotal, t.supplyFrom, t.supplyRecipient, t.requestNote, t.supplyInvoice, t.status,
+    ...(canSeeDebt ? [t.paymentMethod, t.debtPaid, t.balance] : [])];
 
   return (
     <section aria-labelledby="supply-heading">
@@ -91,12 +97,14 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
             <tbody role="rowgroup">{entries.slice(0, pageSize).map((entry) => {
               const status = entry.verifiedAt ? "verified" : "unverified";
               const values = [
-                dateFormat.format(new Date(entry.date)), entry.product,
-                `${formatQuantity(entry.quantity, entry.unit, numberLocale)} ${t[entry.unit]}`,
-                supplyMoney(BigInt(entry.price), numberLocale, entry.currency),
-                supplyMoney(supplyTotal(entry.quantity, unitScale(entry.unit), entry.price), numberLocale, entry.currency),
-                entry.from, entry.recipientName,
+                dateFormat.format(new Date(entry.date)), entry.product, ...transportFields.map(key => entry.transport?.[key] ?? "—"),
+                Object.entries(supplyMeasurements(entry)).map(([unit, quantity]) =>
+                  `${formatQuantity(quantity, unit as typeof entry.unit, numberLocale)} ${t[unit as typeof entry.unit]}`).join(" / "),
+                supplyMoney(supplyAmount(entry), numberLocale, entry.currency),
+                entry.from, entry.recipientName, entry.note ?? "—",
               ];
+              const debt = entry.debtId ? settlements.get(entry.debtId) : undefined;
+              const remaining = debt ? debt.amount - debt.paid : BigInt(0);
               const verification = canVerify && !entry.verifiedAt
                 ? <SupplyVerify id={entry._id} revision={entry.revision} page={page} locale={locale} unit={entry.unit}
                     quantity={entry.quantity} stockUnit={stockUnits?.get(productName(entry.product)?.nameKey ?? "")} />
@@ -119,9 +127,18 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
                   </td>
                   <td role="cell">
                     <span className="record-mobile-label" aria-hidden="true">{t.status}</span>
-                    <span className="worker-status" data-status={status}>{t[status]}</span>
+                    <span className="worker-status" data-status={status}>{entry.debtId ? t.supplyPosted : t[status]}</span>
                     {!entry.invoice && verification}
                   </td>
+                  {canSeeDebt && <>
+                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>
+                      {debt?.methods.map(method => t[method]).join(", ") || "—"}</td>
+                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtPaid}</span>{debt ? supplyMoney(debt.paid, numberLocale) : "—"}</td>
+                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.balance}</span>{debt ? supplyMoney(remaining, numberLocale) : "—"}
+                      {actor.role === "accountant" && entry.debtId && remaining > BigInt(0) &&
+                        <Link className="finance-entry-rate text-link" href={debtUrl(undefined, `pay-${entry.debtId}`)}>{t.payDebt}</Link>}
+                    </td>
+                  </>}
                 </tr>
               );
             })}</tbody>
@@ -142,7 +159,8 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
                 _id: selected._id, number: selected.number, date: selected.date, product: selected.product,
                 quantity: selected.quantity, unit: selected.unit, price: selected.price, currency: selected.currency, usdRate: selected.usdRate, from: selected.from,
                 recipientId: selected.recipientId, recipientName: selected.recipientName, revision: selected.revision,
-                hasInvoice: Boolean(selected.invoice), requestId: selected.requestId,
+                hasInvoice: Boolean(selected.invoice), requestId: selected.requestId, totalAmount: selected.totalAmount,
+                transport: selected.transport, conversionUnit: selected.conversionUnit, factor: selected.factor, note: selected.note,
               }} locale={locale} today={employmentToday()} page={page} recipients={recipients} />
             </ApprovalGate>
             <ApprovalGate key={`delete-${selected.revision}`} status={deleteApproval} target={deleteTarget} locale={locale}>

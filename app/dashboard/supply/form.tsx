@@ -5,8 +5,9 @@ import { startTransition, useActionState, useState, type FormEvent } from "react
 import { Dropdown } from "@/app/ui/dropdown";
 import { MoneyFields } from "@/app/ui/money-fields";
 import { messages, type Locale } from "@/lib/messages";
-import { parseQuantity, quantityField, units, unitScale, type Unit } from "@/lib/quantity";
-import { invoiceMaxBytes, invoiceTypes, supplyMoney, supplyTotal, supplyUrl, type SupplyExpense } from "@/lib/supply";
+import { parseQuantity, quantityField, units, type Unit } from "@/lib/quantity";
+import { invoiceMaxBytes, invoiceTypes, supplyAmount, supplyUrl, type SupplyExpense } from "@/lib/supply";
+import { transportFields, transportFieldMaxLength } from "@/lib/warehouse";
 import type { WarehouseRequest } from "@/lib/warehouse-requests";
 import { ConversionField } from "../warehouse/stock-fields";
 import { deleteSupply, saveSupply, verifySupply } from "./actions";
@@ -35,13 +36,9 @@ export function SupplyForm({ id, entry, request, page, locale, today, recipients
   const [from, setFrom] = useState(entry?.from ?? "");
   const [unit, setUnit] = useState<Unit>(material?.unit ?? "pieces");
   const [quantity, setQuantity] = useState(material ? quantityField(material.quantity, material.unit) : "");
-  const [price, setPrice] = useState({ minor: entry ? BigInt(entry.price) : null, currency: entry?.currency ?? "UZS" });
+  const [alternate, setAlternate] = useState<Unit | "none">(entry?.conversionUnit ?? "none");
   const [recipient, setRecipient] = useState(recipients.some(({ value }) => value === entry?.recipientId) ? entry?.recipientId ?? "" : "");
   const parsedQuantity = parseQuantity(quantity, unit);
-  const parsedPrice = price.minor;
-  const total = parsedQuantity === null || parsedPrice === null ? "—"
-    : supplyMoney(supplyTotal(parsedQuantity, unitScale(unit), parsedPrice.toString()), locale === "ru" ? "ru-RU" : "uz-Latn-UZ", price.currency);
-
   const [fileError, setFileError] = useState(false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -62,17 +59,31 @@ export function SupplyForm({ id, entry, request, page, locale, today, recipients
         <input id="supply-product" name="product" readOnly={linked} required maxLength={120} value={product} onChange={(event) => setProduct(event.target.value)} />
       </div>
       <div className="setting-row"><label htmlFor="supply-unit">{t.unit}</label>
-        {linked ? <><span id="supply-unit">{t[unit]}</span><input type="hidden" name="unit" value={unit} /></> : <Dropdown id="supply-unit" name="unit" value={unit} onChange={(value) => setUnit(value as Unit)}
+        {linked ? <><span id="supply-unit">{t[unit]}</span><input type="hidden" name="unit" value={unit} /></> : <Dropdown id="supply-unit" name="unit" value={unit} onChange={(value) => { setUnit(value as Unit); if (value === alternate) setAlternate("none"); }}
           options={units.map((value) => ({ value, label: t[value] }))} />}
       </div>
       <div className="setting-row"><label htmlFor="supply-quantity">{t.quantity}</label>
         <input id="supply-quantity" name="quantity" readOnly={linked} inputMode="decimal" required maxLength={11} value={quantity}
           onChange={(event) => setQuantity(event.target.value)} />
       </div>
-      <MoneyFields id="supply-price" name="price" label={t.unitPrice} locale={locale}
-        initial={entry ? { amount: entry.price, usdRate: entry.usdRate } : undefined}
-        onAmount={(minor, currency) => setPrice({ minor, currency })} />
-      <div className="setting-row"><span>{t.supplyTotal}</span><output htmlFor="supply-quantity supply-price-amount">{total}</output></div>
+      <div className="setting-row"><label htmlFor="supply-alternate-unit">{t.alternateUnit}</label>
+        <Dropdown id="supply-alternate-unit" value={alternate} onChange={value => setAlternate(value as Unit | "none")}
+          options={[{ value: "none", label: "—" }, ...units.filter(value => value !== unit).map(value => ({ value, label: t[value] }))]} />
+      </div>
+      {alternate !== "none" && <div className="setting-row">
+        <span className="worker-label">{t.convertToStock}</span>
+        <ConversionField key={`${unit}-${alternate}`} locale={locale} unit={unit} stockUnit={alternate} quantity={parsedQuantity}
+          initial={entry?.unit === unit && entry.conversionUnit === alternate ? entry.factor : undefined}
+          onQuantityChange={linked ? undefined : setQuantity} />
+      </div>}
+      {transportFields.map(key => <div key={key} className="setting-row"><label htmlFor={`supply-${key}`}>{t[key]}</label>
+        <input id={`supply-${key}`} name={key} maxLength={transportFieldMaxLength[key]} defaultValue={entry?.transport?.[key]} />
+      </div>)}
+      <MoneyFields id="supply-total" label={t.supplyTotal} locale={locale}
+        initial={entry ? { amount: supplyAmount(entry).toString(), usdRate: entry.usdRate } : undefined} />
+      <div className="setting-row"><label htmlFor="supply-note">{t.requestNote}</label>
+        <textarea id="supply-note" name="note" maxLength={500} defaultValue={entry?.note} />
+      </div>
       <div className="setting-row"><label htmlFor="supply-from">{t.supplyFrom}</label>
         <input id="supply-from" name="from" required maxLength={120} value={from} onChange={(event) => setFrom(event.target.value)} />
       </div>

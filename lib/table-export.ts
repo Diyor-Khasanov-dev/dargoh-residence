@@ -8,6 +8,7 @@ type Column = { header: string; width?: number; style?: Partial<ExcelJS.Style> }
 
 export function tableWorkbook(request: Request, filename: string, title: string, columns: Column[],
   rows: AsyncIterable<readonly Cell[]> | Iterable<readonly Cell[]>, options?: {
+    groups?: readonly { start: number; end: number; label: string }[];
     footer?: () => readonly (readonly Cell[])[];
   }) {
   const output = new PassThrough();
@@ -15,14 +16,29 @@ export function tableWorkbook(request: Request, filename: string, title: string,
   const book = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: output, useStyles: true });
   let sheetCount = 0;
   let rowCount = 0;
+  const groups = options?.groups ?? [];
   const newSheet = () => {
     sheetCount++;
     const sheet = book.addWorksheet(sheetCount === 1 ? title : `${title.slice(0, 23)} ${sheetCount}`,
-      { views: [{ state: "frozen", ySplit: 1 }] });
-    sheet.columns = columns;
-    sheet.getRow(1).font = { bold: true };
-    sheet.getRow(1).commit();
-    rowCount = 1;
+      { views: [{ state: "frozen", ySplit: groups.length ? 2 : 1 }] });
+    if (groups.length) {
+      sheet.columns = columns.map(({ width, style }) => ({ width, style }));
+      const groupRow = sheet.getRow(1);
+      groupRow.font = { bold: true };
+      for (const { start, end, label } of groups) {
+        sheet.mergeCells(1, start, 1, end);
+        groupRow.getCell(start).value = label;
+        groupRow.getCell(start).alignment = { horizontal: "center" };
+      }
+      groupRow.commit();
+    } else {
+      sheet.columns = columns;
+    }
+    rowCount = groups.length ? 2 : 1;
+    const header = sheet.getRow(rowCount);
+    if (groups.length) header.values = columns.map(column => column.header);
+    header.font = { bold: true };
+    header.commit();
     return sheet;
   };
   const abort = () => output.destroy();

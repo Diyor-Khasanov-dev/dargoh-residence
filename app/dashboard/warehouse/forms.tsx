@@ -138,7 +138,7 @@ export function MovementForm({ locale, id, closeUrl, product, movement, page, su
       {stockUnit && unit !== stockUnit && <div className="setting-row" key={`${name}-${unit}-${stockUnit}`}>
         <span className="worker-label">{t.convertToStock}</span>
         <ConversionField locale={locale} unit={unit} stockUnit={stockUnit} quantity={parseQuantity(quantity, unit)}
-          initial={movement?.entered?.unit === unit ? movement.entered.factor : undefined} />
+          onQuantityChange={setQuantity} initial={movement?.entered?.unit === unit ? movement.entered.factor : undefined} />
       </div>}
       {transportFields.map(key => <div key={key} className="setting-row">
         <label htmlFor={`movement-${key}`}>{t[key]}</label>

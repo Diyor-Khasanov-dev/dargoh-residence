@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { messages, type Locale } from "@/lib/messages";
-import { formatQuantity, stockQuantity, type Unit } from "@/lib/quantity";
+import { formatQuantity, parseQuantity, quantityField, reverseStockQuantity, stockQuantity, type Unit } from "@/lib/quantity";
 import type { StockDestination } from "@/lib/warehouse";
 
 export function DestinationFields({ locale, initial }: { locale: Locale; initial?: StockDestination }) {
@@ -22,23 +22,44 @@ export function DestinationFields({ locale, initial }: { locale: Locale; initial
   ));
 }
 
-export function ConversionField({ locale, unit, stockUnit, quantity, initial = "" }: {
-  locale: Locale; unit: Unit; stockUnit: Unit; quantity: number | null; initial?: string;
+export function ConversionField({ locale, unit, stockUnit, quantity, initial = "", onQuantityChange }: {
+  locale: Locale; unit: Unit; stockUnit: Unit; quantity: number | null; initial?: string; onQuantityChange?: (value: string) => void;
 }) {
   const t = messages[locale];
   const id = useId();
   const [factor, setFactor] = useState(initial);
+  const [reverse, setReverse] = useState<string | null>(null);
+  function fromStock(value: string, rate: string) {
+    const quantity = parseQuantity(value, stockUnit);
+    const source = quantity === null ? null : reverseStockQuantity(quantity, unit, stockUnit, rate);
+    onQuantityChange?.(source === null ? "" : quantityField(source, unit));
+  }
   const conversion = quantity === null || !factor ? null : stockQuantity(quantity, unit, stockUnit, factor, stockUnit);
+  const corresponding = conversion && !("error" in conversion) ? quantityField(conversion.quantity, stockUnit) : "";
+  const reverseInvalid = reverse !== null && reverse !== "" && (quantity === null || corresponding === "");
 
   return (
     <div className="field conversion-field">
       <input type="hidden" name="conversionUnit" value={stockUnit} />
       <label htmlFor={id}>{t.conversionFactor}</label>
       <input id={id} name="factor" value={factor} inputMode="decimal" required maxLength={14}
-        aria-describedby={`${id}-help ${id}-preview`} onChange={(event) => setFactor(event.target.value)} />
+        aria-describedby={`${id}-help ${id}-preview`} onChange={(event) => {
+          setFactor(event.target.value);
+          if (reverse !== null) fromStock(reverse, event.target.value);
+        }} />
       <p id={`${id}-help`} className="field-help">1 {t[unit]} = {factor || "…"} {t[stockUnit]}</p>
+      {onQuantityChange && <>
+        <label htmlFor={`${id}-reverse`}>{t.quantity} ({t[stockUnit]})</label>
+        <input id={`${id}-reverse`} inputMode="decimal" value={reverse !== null && (quantity === null || parseQuantity(reverse, stockUnit) === parseQuantity(corresponding, stockUnit)) ? reverse : corresponding}
+          aria-invalid={reverseInvalid} aria-describedby={`${id}-preview`}
+          onChange={event => {
+            setReverse(event.target.value);
+            fromStock(event.target.value, factor);
+          }}
+          onBlur={() => { if (!reverseInvalid) setReverse(null); }} />
+      </>}
       <p id={`${id}-preview`} className="field-help" aria-live="polite">
-        {conversion && ("error" in conversion ? t.invalidConversion
+        {reverseInvalid ? t.invalidConversion : conversion && ("error" in conversion ? t.invalidConversion
           : `${t.stockEquivalent} ${formatQuantity(conversion.quantity, stockUnit, locale === "ru" ? "ru-RU" : "uz-Latn-UZ")} ${t[stockUnit]}`)}
       </p>
     </div>

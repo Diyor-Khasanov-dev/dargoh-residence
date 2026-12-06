@@ -23,8 +23,8 @@ import { findPayments, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
 import { findRequest, findRequests, pendingRequest, warehouseRequests } from "../request-data";
 import { availableWarehousemen, findSupply, supplierOverview, supplyExpenses, visibleSupply } from "../supply-data";
-import { supplyOrders, supplyStatuses, supplyTotal, type SupplyExpense } from "../supply";
-import { unitScale } from "../quantity";
+import { supplySettlements } from "../supply-settlements";
+import { supplyOrders, supplyStatuses, supplyAmount, supplyMeasurements, type SupplyExpense } from "../supply";
 import { tableOrder } from "../table-query";
 import { factories } from "../warehouse-factories";
 import { getMovementCounts, getProduct, getProducts, warehouseLedger, warehouseRows } from "../warehouse-data";
@@ -62,10 +62,11 @@ function debtInfo(debt: DebtRecord) {
   return { ...debt, amount, paid, ...debtAmounts(amount, paid) };
 }
 
-function supplyInfo(item: SupplyExpense) {
+function supplyInfo(item: SupplyExpense, debt?: { amount: bigint; paid: bigint; methods: readonly string[] }) {
   const { invoice: attachment, ...record } = item;
-  const total = supplyTotal(item.quantity, unitScale(item.unit), item.price);
-  return { ...record, currency: item.currency ?? "UZS", verified: Boolean(item.verifiedAt), total,
+  const total = supplyAmount(item);
+  return { ...record, currency: item.currency ?? "UZS", verified: Boolean(item.verifiedAt), total, measurements: supplyMeasurements(item),
+    debt: debt ? { ...debt, balance: debt.amount - debt.paid } : null,
     totalUzs: item.usdRate ? toUzsMinorUnits(total, item.usdRate) : total,
     invoiceUrl: attachment ? `/api/v1/supply/invoice?id=${encodeURIComponent(item._id)}` : null };
 }
@@ -173,9 +174,12 @@ export const reads: readonly Endpoint[] = [
     }, "?order=newest&page=1"),
   read("supply", staff, "Read visible supplies with total and invoice URL. Scope is own supplies for suppliers and assigned supplies for warehousemen. Filter by status or order. Pass id for one supply.",
     async ({ query, account }) => {
-      if (query.id) return supplyInfo(nonNull(await supplyExpenses().findOne({ ...visibleSupply(account), _id: recordId(query) })));
       const page = pageNumber(query);
-      return pageOf((await cursorPage(findSupply(account, tableOrder(supplyOrders, query.order), tableOrder(supplyStatuses, query.status)), page)).map(supplyInfo), page);
+      const items = query.id ? [nonNull(await supplyExpenses().findOne({ ...visibleSupply(account), _id: recordId(query) }))]
+        : await cursorPage(findSupply(account, tableOrder(supplyOrders, query.order), tableOrder(supplyStatuses, query.status)), page);
+      const settlements = await supplySettlements(account.role !== "warehouseman" ? items.flatMap(item => item.debtId ? [item.debtId] : []) : []);
+      const visible = items.map(item => supplyInfo(item, item.debtId ? settlements.get(item.debtId) : undefined));
+      return query.id ? visible[0] : pageOf(visible, page);
     }, "?status=unverified&order=newest"),
   read("supply/summary", suppliers, "Get your pending and verified supply counts and five recent records.",
     ({ account }) => supplierOverview({ _id: account._id, role: "supplier" })),

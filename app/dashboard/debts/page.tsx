@@ -40,7 +40,7 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
     id && isWarehouseId(id) && (mode === "view" || canEdit) ? debts().findOne({ _id: id, ...(mode === "view" ? {} : activeDebt) }) : null,
   ]);
   if (selection && !adding && (!debt || (debt.deletedAt && BigInt(debt.paid.toString()) === BigInt(0)))) redirect(listUrl);
-  const target: ApprovalTarget | null = debt && canEdit && (mode === "edit" || mode === "delete")
+  const target: ApprovalTarget | null = debt && !debt.supplyId && canEdit && (mode === "edit" || mode === "delete")
     ? { scope: "debt" as const, id: debt._id, revision: debt.revision, operation: mode }
     : null;
   const [approval, payments] = await Promise.all([
@@ -148,8 +148,8 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
             </li>)}</ul>
           </section>}
           {canEdit && !debt.deletedAt && <div className="account-actions">
-            <Link className="button-link button-secondary" href={debtUrl(query, `edit-${debt._id}`)} replace scroll={false}>{t.editDebt}</Link>
-            <Link className="button-link button-secondary button-danger" href={debtUrl(query, `delete-${debt._id}`)} replace scroll={false}>{t.deleteDebt}</Link>
+            {!debt.supplyId && <><Link className="button-link button-secondary" href={debtUrl(query, `edit-${debt._id}`)} replace scroll={false}>{t.editDebt}</Link>
+            <Link className="button-link button-secondary button-danger" href={debtUrl(query, `delete-${debt._id}`)} replace scroll={false}>{t.deleteDebt}</Link></>}
             <Link className="button-link button-primary" href={debtUrl(query, `pay-${debt._id}`)} replace scroll={false}>{t.payDebt}</Link>
           </div>}
         </>}

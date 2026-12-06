@@ -40,7 +40,7 @@ export async function requestApproval(target: ApprovalTarget): Promise<RequestSt
       }, { projection: { number: 1, product: 1 } });
       title = expense ? `#${expense.number} · ${expense.product}` : undefined;
     } else if (target.scope === "debt") {
-      const debt = await debts().findOne({ _id: target.id, revision: target.revision, ...activeDebt },
+      const debt = await debts().findOne({ _id: target.id, revision: target.revision, supplyId: { $exists: false }, ...activeDebt },
         { projection: { purpose: 1, creditor: 1 } });
       title = debt ? `${debt.purpose} · ${debt.creditor}` : undefined;
     } else if (target.scope === "futurePayment") {

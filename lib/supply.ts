@@ -1,6 +1,7 @@
 import { financeMoney, type Currency } from "./finance";
+import type { MovementTransport } from "./warehouse";
 import type { Role } from "./workers";
-import type { Unit } from "./quantity";
+import { stockQuantity, unitScale, type Unit } from "./quantity";
 
 export const invoiceMaxBytes = 4 * 1024 * 1024;
 export const invoiceTypes = ["image/jpeg", "image/png", "image/webp"] as const;
@@ -29,6 +30,12 @@ export type SupplyExpense = {
   quantity: number;
   unit: Unit;
   price: string;
+  totalAmount?: string;
+  transport?: MovementTransport;
+  conversionUnit?: Unit | null;
+  factor?: string;
+  note?: string;
+  debtId?: string;
   currency?: Currency;
   usdRate?: number | null;
   from: string;
@@ -49,9 +56,23 @@ export function supplyTotal(quantity: number, scale: number, price: string) {
   return (BigInt(quantity) * BigInt(price) + denominator / BigInt(2)) / denominator;
 }
 
+export function supplyAmount(entry: Pick<SupplyExpense, "quantity" | "unit" | "price" | "totalAmount">) {
+  return entry.totalAmount !== undefined ? BigInt(entry.totalAmount) : supplyTotal(entry.quantity, unitScale(entry.unit), entry.price);
+}
+
 export function supplyMoney(value: bigint, locale: string, currency: Currency = "UZS") {
   return financeMoney(locale)(value, currency);
 }
 
 export const supplyOrders = ["newest", "oldest", "name"] as const;
 export const supplyStatuses = ["verified", "unverified"] as const;
+
+
+export function supplyMeasurements(entry: Pick<SupplyExpense, "quantity" | "unit" | "conversionUnit" | "factor">) {
+  const values: Partial<Record<Unit, number>> = { [entry.unit]: entry.quantity };
+  if (entry.conversionUnit && entry.factor) {
+    const converted = stockQuantity(entry.quantity, entry.unit, entry.conversionUnit, entry.factor, entry.conversionUnit);
+    if (!("error" in converted)) values[entry.conversionUnit] = converted.quantity;
+  }
+  return values;
+}
