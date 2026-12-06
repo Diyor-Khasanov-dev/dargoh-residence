@@ -1181,3 +1181,18 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
   .worker-search input, .account-editor input, .finance-date-filters input { min-height: var(--tap-size); }
   .password-toggle { width: var(--tap-size); }
 }
+
+.notification-bell { display: grid; place-items: center; transform-origin: center 15%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .notification-bell[data-ring="true"] { animation: notification-ring .85s ease-in-out; }
+  @keyframes notification-ring {
+    0%, 100% { transform: rotate(0); }
+    14% { transform: rotate(24deg); }
+    28% { transform: rotate(-21deg); }
+    42% { transform: rotate(15deg); }
+    56% { transform: rotate(-11deg); }
+    72% { transform: rotate(6deg); }
+    86% { transform: rotate(-3deg); }
+  }
+}

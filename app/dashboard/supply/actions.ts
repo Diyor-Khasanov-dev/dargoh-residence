@@ -5,6 +5,9 @@ import { revalidatePath } from "next/cache";
 import { completeMutation } from "@/lib/mutation-result";
 import { recordActivity } from "@/lib/activity";
 import { approvalStatus, approvedMutation } from "@/lib/approval-data";
+import { databaseTransaction } from "@/lib/database";
+import { activeRequest, unassignedRequest, warehouseRequests } from "@/lib/request-data";
+import { requestsPath } from "@/lib/warehouse-requests";
 import { parseAmount } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { parseQuantity, units } from "@/lib/quantity";
@@ -30,6 +33,7 @@ function submittedRevision(form: FormData) {
 
 function complete(form: FormData): never {
   revalidatePath(supplyPath);
+  revalidatePath(requestsPath);
   revalidatePath(warehousePath, "layout");
   revalidatePath("/dashboard");
   const page = text(form, "page");
@@ -41,6 +45,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
   const _id = text(form, "id");
   const editing = form.has("revision");
   const revision = submittedRevision(form);
+  const requestId = text(form, "requestId");
   const date = text(form, "date");
   const product = text(form, "product").replace(/\s+/gu, " ");
   const from = text(form, "from").replace(/\s+/gu, " ");
@@ -48,7 +53,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
   const unit = units.find((value) => value === form.get("unit"));
   const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
   const price = parseAmount(text(form, "price"));
-  if (!isWarehouseId(_id) || (editing && revision === null) || !isWarehouseId(recipientId) || !isEmploymentDate(date) ||
+  if (!isWarehouseId(_id) || (requestId && (editing || !isWarehouseId(requestId))) || (editing && revision === null) || !isWarehouseId(recipientId) || !isEmploymentDate(date) ||
     !product || product.length > 120 || !from || from.length > 120 || !unit || quantity === null || price === null) return { error: "checkFields" };
 
   const file = form.get("invoice");
@@ -67,13 +72,20 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
     const fields = { date, product, from, recipientId, recipientName: recipient.fullName, unit, quantity, price: price.toString() };
     const identity = { _id, supplierId: actor._id, ...active };
     const editTarget = revision !== null ? { scope: "supply" as const, id: _id, revision, operation: "edit" as const } : null;
-    const prior = await records.findOne({ _id }, { projection: { _id: 1, invoice: 1, supplierId: 1, revision: 1, stockProductId: 1 } });
+    const prior = await records.findOne({ _id }, { projection: { _id: 1, invoice: 1, supplierId: 1, revision: 1, stockProductId: 1, requestId: 1, product: 1, quantity: 1, unit: 1 } });
     if (editTarget && (prior?.supplierId !== actor._id || prior.revision !== editTarget.revision)) {
       return { error: "approvalStale" };
     }
     if (editTarget && await approvalStatus(actor._id, editTarget) !== "approved") return { error: "approvalRequired" };
 
-    const retryFilter = { ...identity, ...fields, revision: 0, "invoice.digest": prepared?.digest };
+    if (editTarget && prior?.requestId && (prior.product !== product || prior.quantity !== quantity || prior.unit !== unit)) {
+      return { error: "checkFields" };
+    }
+    const requestMatch = { _id: requestId, status: "approved" as const, product, quantity, unit, ...activeRequest };
+    if (requestId && !prior && !await warehouseRequests().findOne({ ...requestMatch, ...unassignedRequest })) {
+      return { error: "approvalStale" };
+    }
+    const retryFilter = { ...identity, ...fields, requestId: requestId || { $exists: false }, revision: 0, "invoice.digest": prepared?.digest };
     if (!editTarget && prior) {
       if (!await records.findOne(retryFilter, { projection: { _id: 1 } })) return { error: "approvalStale" };
     } else {
@@ -110,10 +122,26 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
         if (uploaded && prior?.invoice) await deleteInvoice(prior.invoice.key);
       } else {
         try {
-          await records.insertOne({
+          const record = {
             ...fields, invoice: uploaded, _id, number: await nextSupplyNumber(), supplierId: actor._id,
-            revision: 0, createdAt: now, updatedAt: now,
-          });
+            ...(requestId ? { requestId } : {}), revision: 0, createdAt: now, updatedAt: now,
+          };
+          if (requestId) {
+            const saved = await databaseTransaction(async session => {
+              const claim = await warehouseRequests().updateOne({ ...requestMatch, ...unassignedRequest }, {
+                $set: { supplyId: _id }, $inc: { revision: 1 },
+              }, { session });
+              if (!claim.matchedCount) return false;
+              await records.insertOne(record, { session });
+              return true;
+            });
+            if (!saved) {
+              if (uploaded) await deleteInvoice(uploaded.key);
+              if (!await records.findOne(retryFilter, { projection: { _id: 1 } })) return { error: "approvalStale" };
+            }
+          } else {
+            await records.insertOne(record);
+          }
         } catch (error) {
           if (!(error instanceof MongoServerError) || error.code !== 11000) throw error;
           if (uploaded) await deleteInvoice(uploaded.key);
@@ -151,6 +179,11 @@ export async function deleteSupply(_previous: State, form: FormData): Promise<St
         $set: { deletedAt: new Date(), updatedAt: new Date() }, $inc: { revision: 1 },
       }, { session });
       if (!result.matchedCount) throw new Error("Supply changed during deletion");
+      if (entry.requestId) {
+        await warehouseRequests().updateOne({ _id: entry.requestId, supplyId: _id }, {
+          $unset: { supplyId: "" }, $inc: { revision: 1 },
+        }, { session });
+      }
     });
     if (error) return { error };
   } catch (error) {

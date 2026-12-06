@@ -11,7 +11,7 @@ import { quantityField } from "@/lib/quantity";
 import { isWarehouseId, warehousePath } from "@/lib/warehouse";
 import { requireSupplier, supplyExpenses } from "@/lib/supply-data";
 import { supplyPath } from "@/lib/supply";
-import { activeRequest, warehouseRequests } from "@/lib/request-data";
+import { activeRequest, unassignedRequest, warehouseRequests } from "@/lib/request-data";
 import { requestsPath } from "@/lib/warehouse-requests";
 import { activeDebt, debts } from "@/lib/debt-data";
 import { debtsPath } from "@/lib/debts";
@@ -48,7 +48,7 @@ export async function requestApproval(target: ApprovalTarget): Promise<RequestSt
       }, { projection: { purpose: 1, payee: 1 } });
       title = payment ? `${payment.purpose} · ${payment.payee}` : undefined;
     } else if (target.scope === "request") {
-      const request = await warehouseRequests().findOne({ _id: target.id, revision: target.revision, ...activeRequest },
+      const request = await warehouseRequests().findOne({ _id: target.id, revision: target.revision, ...activeRequest, ...unassignedRequest },
         { projection: { product: 1 } });
       title = request?.product;
     } else {

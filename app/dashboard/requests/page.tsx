@@ -12,9 +12,10 @@ import { formatQuantity } from "@/lib/quantity";
 import { findRequest, findRequests } from "@/lib/request-data";
 import { getSession } from "@/lib/session";
 import { isWarehouseId } from "@/lib/warehouse";
-import { requestOrders, requestsPath } from "@/lib/warehouse-requests";
+import { requestOrders, requestsPath, requestStatusLabels } from "@/lib/warehouse-requests";
 import { ApprovalGate } from "../approvals/approval-gate";
-import { RequestDelete, RequestForm } from "./forms";
+import { supplyPath } from "@/lib/supply";
+import { RequestDecision, RequestDelete, RequestForm } from "./forms";
 
 const size = 25;
 
@@ -34,11 +35,11 @@ export default async function RequestsPage({ searchParams }: PageProps<"/dashboa
   const url = (page: number, selection?: string) => tableUrl(requestsPath, { order, page, request: selection });
   const closeUrl = url(page);
   const [entries, selected] = await Promise.all([
-    findRequests(order).skip((page - 1) * size).limit(size + 1).toArray(),
-    selection && isWarehouseId(selection) ? findRequest(selection) : null,
+    findRequests(actor.role, order).skip((page - 1) * size).limit(size + 1).toArray(),
+    selection && isWarehouseId(selection) ? findRequest(selection, actor.role) : null,
   ]);
   if (selection && !adding && !selected) redirect(closeUrl);
-  const editTarget = canEdit && selected ? { scope: "request" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
+  const editTarget = canEdit && selected && !selected.supplyId ? { scope: "request" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
   const deleteTarget = editTarget && { ...editTarget, operation: "delete" as const };
   const [editApproval, deleteApproval] = await Promise.all([
     editTarget ? approvalStatus(actor._id, editTarget) : undefined,
@@ -46,7 +47,9 @@ export default async function RequestsPage({ searchParams }: PageProps<"/dashboa
   ]);
   const numberLocale = locale === "ru" ? "ru-RU" : "uz-Latn-UZ";
   const date = new Intl.DateTimeFormat(numberLocale, { dateStyle: "medium", timeZone: "Asia/Tashkent" });
-  const labels = [t.productName, t.quantity, t.date];
+  const labels = [t.productName, t.quantity, t.status, t.date];
+  const statusLabel = (entry: { status?: keyof typeof requestStatusLabels; supplyId?: string }) =>
+    t[entry.supplyId ? "requestSubmitted" : requestStatusLabels[entry.status ?? "pending"]];
   const amount = ({ quantity, unit }: Pick<NonNullable<typeof selected>, "quantity" | "unit">) =>
     `${formatQuantity(quantity, unit, numberLocale)} ${t[unit]}`;
 
@@ -71,6 +74,9 @@ export default async function RequestsPage({ searchParams }: PageProps<"/dashboa
               <th scope="row" role="rowheader"><Link id={`request-${entry._id}`}
                 className="worker-name-link" href={url(page, entry._id)} scroll={false}>{entry.product}</Link></th>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.quantity}</span>{amount(entry)}</td>
+              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span>
+                <span className="worker-status" data-status={entry.supplyId || entry.status === "approved" ? "active" : entry.status === "cancelled" ? "blocked" : "scheduled"}>{statusLabel(entry)}</span>
+              </td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{date.format(entry.createdAt)}</td>
             </tr>
           ))}</tbody>
@@ -85,10 +91,15 @@ export default async function RequestsPage({ searchParams }: PageProps<"/dashboa
         closeLabel={t.close} closeUrl={closeUrl} queryParam="request" triggerId={`request-${selection}`} fallbackTriggerId="requests-heading">
         {selected ? <>
           <dl className="account-summary request-summary">
-            {[[t.quantity, amount(selected)], [t.date, date.format(selected.createdAt)], [t.requestCreatedBy, selected.creatorName ?? t.warehouseman],
+            {[[t.quantity, amount(selected)], [t.status, statusLabel(selected)], [t.date, date.format(selected.createdAt)], [t.requestCreatedBy, selected.creatorName ?? t.warehouseman],
               ...(selected.note ? [[t.requestNote, selected.note]] : [])].map(([label, value]) =>
               <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
+          {actor.role === "director" && !selected.supplyId && selected.status !== "cancelled" &&
+            <RequestDecision key={selected.revision} id={selected._id} revision={selected.revision} page={page} locale={locale} pending={selected.status !== "approved"} />}
+          {actor.role === "supplier" && !selected.supplyId && <div className="account-actions">
+            <Link className="button-link button-primary" href={tableUrl(supplyPath, { operation: "new", request: selected._id })}>{t.procureRequest}</Link>
+          </div>}
           {editTarget && deleteTarget && <>
             <ApprovalGate key={`edit-${selected.revision}`} status={editApproval} target={editTarget} locale={locale}>
               <RequestForm id={selected._id} page={page} locale={locale} closeUrl={closeUrl}

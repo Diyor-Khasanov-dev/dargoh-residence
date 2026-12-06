@@ -1,5 +1,10 @@
 import type { Unit } from "./quantity";
 
+export const requestDecisions = ["approved", "cancelled"] as const;
+export type RequestStatus = "pending" | typeof requestDecisions[number];
+
+export const requestStatusLabels = { pending: "requestPending", approved: "requestApproved", cancelled: "requestCancelled" } as const;
+
 export const requestOrders = ["newest", "oldest", "name"] as const;
 export const requestsPath = "/dashboard/requests";
 
@@ -13,6 +18,10 @@ export type WarehouseRequest = {
   creatorName?: string;
   createdAt: Date;
   revision: number;
+  status?: RequestStatus;
+  supplyId?: string;
+  decidedAt?: Date;
+  decidedBy?: string;
   deletedAt?: Date;
 };
 

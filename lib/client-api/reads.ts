@@ -21,7 +21,7 @@ import { financePeriodBounds, parseFinanceQuery } from "../finance";
 import { financeTotals, findFinance, getLegacyUsdRate, listFinance } from "../finance-data";
 import { findPayments, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
-import { findRequest, findRequests } from "../request-data";
+import { findRequest, findRequests, pendingRequest, warehouseRequests } from "../request-data";
 import { availableWarehousemen, findSupply, supplierOverview, supplyExpenses, visibleSupply } from "../supply-data";
 import { supplyOrders, supplyStatuses, supplyTotal, type SupplyExpense } from "../supply";
 import { unitScale } from "../quantity";
@@ -141,11 +141,11 @@ export const reads: readonly Endpoint[] = [
       return { start, end: today, products: products.length, lowStock: products.filter(p => stockStatus(p) === "lowStock").length,
         outOfStock: products.filter(p => stockStatus(p) === "outOfStock").length, movements };
     }),
-  read("requests", staff, "Read warehouse requests. Sort by order and paginate with page. Pass id for one request.",
-    async ({ query }) => {
-      if (query.id) return nonNull(await findRequest(recordId(query)));
+  read("requests", staff, "Read warehouse requests. Suppliers see approved requests only. Sort by order and paginate with page. Pass id for one request.",
+    async ({ query, account }) => {
+      if (query.id) return nonNull(await findRequest(recordId(query), account.role));
       const page = pageNumber(query);
-      return pageOf(await cursorPage(findRequests(tableOrder(requestOrders, query.order)), page), page);
+      return pageOf(await cursorPage(findRequests(account.role, tableOrder(requestOrders, query.order)), page), page);
     }, "?order=newest&page=1"),
   read("supply", staff, "Read visible supplies with total and invoice URL. Scope is own supplies for suppliers and assigned supplies for warehousemen. Filter by status or order. Pass id for one supply.",
     async ({ query, account }) => {
@@ -182,14 +182,15 @@ export const reads: readonly Endpoint[] = [
       }).sort({ requestedAt: -1, _id: -1 }), page), page);
     }, "?status=pending"),
   read("approvals/count", directors, "Get the pending director approval count.", approvalCount),
-  read("notifications", financeRoles, "Get payment reminders and, for the director, paginated operational activity.",
+  read("notifications", financeRoles, "Get payment reminders and, for the director, pending warehouse requests and paginated operational activity.",
     async ({ account, query }) => {
       const page = pageNumber(query);
-      const [events, reminders] = await Promise.all([
+      const [events, reminders, requests] = await Promise.all([
         account.role === "director" ? cursorPage(activity().find().sort({ _id: -1 }), page) : [],
         paymentReminders(employmentToday()),
+        account.role === "director" ? warehouseRequests().find(pendingRequest, { projection: { product: 1, createdAt: 1, revision: 1 } }).sort({ createdAt: -1 }).limit(30).toArray() : [],
       ]);
-      return { ...pageOf(events.map(({ _id, ...event }) => ({ ...event, id: _id instanceof ObjectId ? _id.toHexString() : String(_id) })), page), reminders };
+      return { ...pageOf(events.map(({ _id, ...event }) => ({ ...event, id: _id instanceof ObjectId ? _id.toHexString() : String(_id) })), page), reminders, requests };
     }),
   read("notifications/count", financeRoles, "Get activity and reminder badge counts for your role.", activityCount),
   read("finance/export", financeRoles, "Download matching finance rows, with income, expense and balance totals. template=1 is accountant-only.",

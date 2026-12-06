@@ -7,6 +7,7 @@ import { amountField, parseAmount } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 import { parseQuantity, quantityField, units, unitScale, type Unit } from "@/lib/quantity";
 import { invoiceMaxBytes, invoiceTypes, supplyMoney, supplyTotal, supplyUrl, type SupplyExpense } from "@/lib/supply";
+import type { WarehouseRequest } from "@/lib/warehouse-requests";
 import { ConversionField } from "../warehouse/stock-fields";
 import { deleteSupply, saveSupply, verifySupply } from "./actions";
 
@@ -20,18 +21,20 @@ function Fields({ id, revision, page }: { id: string; revision?: number; page: n
   </>;
 }
 
-export function SupplyForm({ id, entry, page, locale, today, recipients }: {
-  id: string; entry?: Entry; page: number; locale: Locale; today: string;
+export function SupplyForm({ id, entry, request, page, locale, today, recipients }: {
+  id: string; entry?: Entry; request?: Pick<WarehouseRequest, "_id" | "product" | "quantity" | "unit">; page: number; locale: Locale; today: string;
   recipients: { value: string; label: string }[];
 }) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(saveSupply, {});
   const [entryId] = useState(id);
+  const linked = Boolean(request || entry?.requestId);
+  const material = entry ?? request;
   const [date, setDate] = useState(entry?.date ?? today);
-  const [product, setProduct] = useState(entry?.product ?? "");
+  const [product, setProduct] = useState(material?.product ?? "");
   const [from, setFrom] = useState(entry?.from ?? "");
-  const [unit, setUnit] = useState<Unit>(entry?.unit ?? "pieces");
-  const [quantity, setQuantity] = useState(entry ? quantityField(entry.quantity, entry.unit) : "");
+  const [unit, setUnit] = useState<Unit>(material?.unit ?? "pieces");
+  const [quantity, setQuantity] = useState(material ? quantityField(material.quantity, material.unit) : "");
   const [price, setPrice] = useState(entry ? amountField(entry.price) : "");
   const [recipient, setRecipient] = useState(recipients.some(({ value }) => value === entry?.recipientId) ? entry?.recipientId ?? "" : "");
   const parsedQuantity = parseQuantity(quantity, unit);
@@ -50,19 +53,20 @@ export function SupplyForm({ id, entry, page, locale, today, recipients }: {
 
   return (
     <form action={action} onSubmit={submit} className="account-panel worker-form" aria-busy={pending}>
+      {request && <input type="hidden" name="requestId" value={request._id} />}
       <Fields id={entryId} revision={entry?.revision} page={page} />
       <div className="setting-row"><label htmlFor="supply-date">{t.date}</label>
         <input id="supply-date" name="date" type="date" required value={date} onChange={(event) => setDate(event.target.value)} />
       </div>
       <div className="setting-row"><label htmlFor="supply-product">{t.purchaseProduct}</label>
-        <input id="supply-product" name="product" required maxLength={120} value={product} onChange={(event) => setProduct(event.target.value)} />
+        <input id="supply-product" name="product" readOnly={linked} required maxLength={120} value={product} onChange={(event) => setProduct(event.target.value)} />
       </div>
       <div className="setting-row"><label htmlFor="supply-unit">{t.unit}</label>
-        <Dropdown id="supply-unit" name="unit" value={unit} onChange={(value) => setUnit(value as Unit)}
-          options={units.map((value) => ({ value, label: t[value] }))} />
+        {linked ? <><span id="supply-unit">{t[unit]}</span><input type="hidden" name="unit" value={unit} /></> : <Dropdown id="supply-unit" name="unit" value={unit} onChange={(value) => setUnit(value as Unit)}
+          options={units.map((value) => ({ value, label: t[value] }))} />}
       </div>
       <div className="setting-row"><label htmlFor="supply-quantity">{t.quantity}</label>
-        <input id="supply-quantity" name="quantity" inputMode="decimal" required maxLength={11} value={quantity}
+        <input id="supply-quantity" name="quantity" readOnly={linked} inputMode="decimal" required maxLength={11} value={quantity}
           onChange={(event) => setQuantity(event.target.value)} />
       </div>
       <div className="setting-row"><label htmlFor="supply-price">{t.unitPrice} (UZS)</label>

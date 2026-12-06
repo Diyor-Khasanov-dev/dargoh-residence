@@ -6,7 +6,7 @@ import { Dropdown } from "@/app/ui/dropdown";
 import { messages, type Locale } from "@/lib/messages";
 import { quantityField, units, type Unit } from "@/lib/quantity";
 import type { WarehouseRequest } from "@/lib/warehouse-requests";
-import { deleteRequest, saveRequest } from "./actions";
+import { decideRequest, deleteRequest, saveRequest } from "./actions";
 
 function Fields({ id, page, revision }: { id: string; page: number; revision?: number }) {
   return <>
@@ -74,4 +74,17 @@ export function RequestDelete({ id, page, locale, revision }: {
       </div>
     </form>
   );
+}
+
+export function RequestDecision({ id, revision, page, pending, locale }: {
+  id: string; revision: number; page: number; pending: boolean; locale: Locale;
+}) {
+  const t = messages[locale];
+  const [state, action, submitting] = useActionState(decideRequest, {});
+  return <form action={action} className="account-actions" aria-busy={submitting}>
+    <Fields id={id} revision={revision} page={page} />
+    {state.error && <p className="form-error" role="alert">{t[state.error]}</p>}
+    <button className="button-secondary button-danger" name="status" value="cancelled" disabled={submitting}>{t.cancelRequest}</button>
+    {pending && <button className="button-primary" name="status" value="approved" disabled={submitting}>{t.approveRequest}</button>}
+  </form>;
 }

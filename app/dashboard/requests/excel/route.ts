@@ -6,17 +6,18 @@ import { findRequests } from "@/lib/request-data";
 import { getSession } from "@/lib/session";
 import { tableWorkbook, workbookRows } from "@/lib/table-export";
 import { tableOrder } from "@/lib/table-query";
-import { requestOrders } from "@/lib/warehouse-requests";
+import { requestOrders, requestStatusLabels } from "@/lib/warehouse-requests";
 
 export async function GET(request: Request) {
-  if (!await getSession()) redirect("/");
+  const actor = await getSession();
+  if (!actor) redirect("/");
   const t = messages[await getLocale()];
   const order = tableOrder(requestOrders, new URL(request.url).searchParams.get("order"));
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tashkent" });
   return tableWorkbook(request, "dargoh-requests", t.requests, [
     { header: t.productName, width: 32 }, { header: t.quantity, width: 16 }, { header: t.unit, width: 18 },
-    { header: t.date, width: 16 },
-  ], workbookRows(findRequests(order), (entry) => [
-    entry.product, entry.quantity / unitScale(entry.unit), t[entry.unit], date.format(entry.createdAt),
+    { header: t.status, width: 24 }, { header: t.date, width: 16 },
+  ], workbookRows(findRequests(actor.role, order), (entry) => [
+    entry.product, entry.quantity / unitScale(entry.unit), t[entry.unit], t[entry.supplyId ? "requestSubmitted" : requestStatusLabels[entry.status ?? "pending"]], date.format(entry.createdAt),
   ]));
 }
