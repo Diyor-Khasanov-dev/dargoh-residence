@@ -27,7 +27,7 @@ const paymentQuery = parsePaymentQuery({});
 const id = "11111111-1111-4111-8111-111111111111";
 const reference = JSON.stringify({ id, revision: 0 });
 const destination = { block: "A", floor: "2", recipient: "Worker Full Name" };
-const money = { amount: "150000.00", date: "2026-12-05", method: "cash" };
+const money = { amount: "150000.00", date: "2026-12-06", currency: "UZS", method: "cash" };
 
 async function submitApproval({ request, account }: ApiInput) {
   const data = await readJson(request);
@@ -48,18 +48,18 @@ async function submitApproval({ request, account }: ApiInput) {
 }
 
 export const writes: readonly Endpoint[] = [
-  write("finance/save", accountants, "Create a ledger entry. Include revision to edit with approval. For USD include usdRate, the UZS price of one USD.",
+  write("finance/save", accountants, "Create a ledger entry. Include revision to edit with approval. For USD include usdRate, the UZS price of one USD. With method other, paymentComment is optional.",
     JSON.stringify({ id, ...money, name: "Materials", kind: "expense", currency: "UZS", counterparty: "Supplier" }), f => saveEntry({}, f)),
   write("finance/delete", accountants, "Delete a ledger entry with approval. Linked debt and scheduled expenses are managed through their original workflows.", reference, f => deleteEntry({}, f)),
   write("finance/import", accountants, "Import an Excel workbook atomically. Duplicate workbooks are rejected. Limit 512 KiB and 1,000 rows.",
     "multipart/form-data: workbook=@finance.xlsx", f => importWorkbook({}, f), "workbook"),
-  write("debts/save", accountants, "Create a debt in UZS. Include revision to edit with approval.", JSON.stringify({ id, creditor: "Supplier", purpose: "Materials", amount: money.amount, date: money.date }), f => saveDebt({}, f)),
-  write("debts/pay", accountants, "Post a payment as a finance expense. Use a new paymentId for each payment and reuse it on retry. Excess remains visible as overpayment.",
+  write("debts/save", accountants, "Create a debt in UZS or USD. Use usdRate with USD; the debt groups under the existing creditor name. Include revision to edit with approval.", JSON.stringify({ id, creditor: "Supplier", purpose: "Materials", amount: money.amount, date: money.date }), f => saveDebt({}, f)),
+  write("debts/pay", accountants, "Post a payment as a finance expense. Use a new paymentId for each payment and reuse it on retry. Excess remains visible as overpayment. Supports currency, usdRate and paymentComment for method other.",
     JSON.stringify({ id, paymentId: "22222222-2222-4222-8222-222222222222", ...money }), f => payDebt({}, f)),
   write("debts/delete", accountants, "Archive a debt with approval. Posted payments remain in Finance.", reference, f => deleteDebt({}, f)),
-  write("future-payments/save", accountants, "Schedule a payment. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
+  write("future-payments/save", accountants, "Schedule a payment in UZS or USD. Use usdRate with USD and paymentComment with method other. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
     JSON.stringify({ id, purpose: "Rent", payee: "Landlord", category: "Rent", dueDate: "2026-12-10", amount: money.amount, method: "transfer" }), f => saveFuturePayment(paymentQuery, {}, f)),
-  write("future-payments/register", accountants, "Register an owned payment and atomically post the expense.",
+  write("future-payments/register", accountants, "Register an owned payment and atomically post the expense. Pass amount, currency and usdRate for the actual payment, and optional paymentComment with method other.",
     JSON.stringify({ id, revision: 0, registeredDate: money.date, method: "transfer" }), f => manageFuturePayment(paymentQuery, "register", {}, f)),
   write("future-payments/delete", accountants, "Delete an owned payment before it is posted to Finance. Requires director approval.", reference, f => manageFuturePayment(paymentQuery, "delete", {}, f)),
   write("warehouse/movements/create", warehousemen, "Receive or issue stock. Issues require block, floor and recipient. Use conversionUnit and factor when entering a different unit from stock.",
@@ -74,7 +74,7 @@ export const writes: readonly Endpoint[] = [
     JSON.stringify({ id, product: "Cement", unit: "kg", quantity: "25", note: "For repairs" }), f => saveRequest({}, f)),
   write("requests/decide", directors, "Approve or cancel a procurement request with its current revision. Only approved requests are visible to suppliers.", JSON.stringify({ id, revision: 0, status: "approved" }), f => decideRequest({}, f)),
   write("requests/delete", warehousemen, "Delete a warehouse request with approval.", reference, f => deleteRequest({}, f)),
-  write("supply/save", suppliers, "Create a supply expense and attach a JPEG, PNG or WebP up to 4 MiB. Send the assigned warehouseman's id as recipient. Include requestId to fulfill an approved request with its exact product, unit and quantity. Editing with revision requires approval and may keep the existing invoice.",
+  write("supply/save", suppliers, "Create a supply expense with a UZS or USD unit price. Use usdRate with USD and attach a JPEG, PNG or WebP up to 4 MiB. Send the assigned warehouseman's id as recipient. Include requestId to fulfill an approved request with its exact product, unit and quantity. Editing with revision requires approval and may keep the existing invoice.",
     `multipart/form-data: id=${id}, date=${money.date}, product=Cement, unit=kg, quantity=25, price=2500, from=Merchant, recipient=<worker-id>, invoice=@invoice.jpg`, f => saveSupply({}, f), "invoice"),
   write("supply/delete", suppliers, "Delete an owned supply with approval. A linked receipt is reversed if stock allows.", reference, f => deleteSupply({}, f)),
   write("supply/verify", warehousemen, "Verify an assigned supply and post one receipt. Include conversionUnit and factor when required.", reference, f => verifySupply({}, f)),

@@ -127,3 +127,23 @@ export function financeSummary(totals: FinanceTotals, key: EntryKind | "balance"
   }
   return total;
 }
+
+export function parseOperationAmount(form: FormData, amountName = "amount") {
+  const rawCurrency = form.get("currency") ?? "UZS";
+  const currency = currencies.find(value => value === rawCurrency);
+  const input = form.get(amountName);
+  const rate = form.get("usdRate");
+  const amount = typeof input === "string" ? parseAmount(input) : null;
+  if (!amount) return { error: "invalidAmount" } as const;
+  if (!currency) return { error: "checkFields" } as const;
+  const usdRate = currency === "USD" && typeof rate === "string" ? parseRate(rate) : null;
+  if (currency === "USD" && usdRate === null) return { error: "invalidRate" } as const;
+  const uzs = usdRate === null ? amount : toUzsMinorUnits(amount, usdRate);
+  if (uzs === BigInt(0)) return { error: "invalidAmount" } as const;
+  return { amount, currency, usdRate, uzs };
+}
+
+export function parsePaymentComment(method: PaymentMethod | undefined, raw: FormDataEntryValue | null) {
+  if (method !== "other" || raw === null) return "";
+  return typeof raw === "string" && raw.trim().length <= 240 ? raw.trim() : null;
+}

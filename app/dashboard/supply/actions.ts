@@ -8,7 +8,7 @@ import { approvalStatus, approvedMutation } from "@/lib/approval-data";
 import { databaseTransaction } from "@/lib/database";
 import { activeRequest, unassignedRequest, warehouseRequests } from "@/lib/request-data";
 import { requestsPath } from "@/lib/warehouse-requests";
-import { parseAmount } from "@/lib/finance";
+import { parseOperationAmount } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { parseQuantity, units } from "@/lib/quantity";
 import { getRecipient, nextSupplyNumber, requireSupplier, requireSupplyAccess, supplyExpenses } from "@/lib/supply-data";
@@ -52,10 +52,11 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
   const recipientId = text(form, "recipient");
   const unit = units.find((value) => value === form.get("unit"));
   const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
-  const price = parseAmount(text(form, "price"));
+  const price = parseOperationAmount(form, "price");
   if (!isWarehouseId(_id) || (requestId && (editing || !isWarehouseId(requestId))) || (editing && revision === null) || !isWarehouseId(recipientId) || !isEmploymentDate(date) ||
-    !product || product.length > 120 || !from || from.length > 120 || !unit || quantity === null || price === null) return { error: "checkFields" };
+    !product || product.length > 120 || !from || from.length > 120 || !unit || quantity === null) return { error: "checkFields" };
 
+  if ("error" in price) return { error: price.error };
   const file = form.get("invoice");
   const hasInvoice = file instanceof File && file.size > 0;
   if (!editing && !hasInvoice) return { error: "invoiceRequired" };
@@ -69,7 +70,8 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
 
     const records = supplyExpenses();
     const now = new Date();
-    const fields = { date, product, from, recipientId, recipientName: recipient.fullName, unit, quantity, price: price.toString() };
+    const fields = { date, product, from, recipientId, recipientName: recipient.fullName, unit, quantity, price: price.amount.toString() };
+    const currency = price.currency === "USD" ? { currency: "USD" as const, usdRate: price.usdRate } : {};
     const identity = { _id, supplierId: actor._id, ...active };
     const editTarget = revision !== null ? { scope: "supply" as const, id: _id, revision, operation: "edit" as const } : null;
     const prior = await records.findOne({ _id }, { projection: { _id: 1, invoice: 1, supplierId: 1, revision: 1, stockProductId: 1, requestId: 1, product: 1, quantity: 1, unit: 1 } });
@@ -85,7 +87,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
     if (requestId && !prior && !await warehouseRequests().findOne({ ...requestMatch, ...unassignedRequest })) {
       return { error: "approvalStale" };
     }
-    const retryFilter = { ...identity, ...fields, requestId: requestId || { $exists: false }, revision: 0, "invoice.digest": prepared?.digest };
+    const retryFilter = { ...identity, ...fields, ...(price.usdRate ? currency : { currency: { $ne: "USD" as const } }), requestId: requestId || { $exists: false }, revision: 0, "invoice.digest": prepared?.digest };
     if (!editTarget && prior) {
       if (!await records.findOne(retryFilter, { projection: { _id: 1 } })) return { error: "approvalStale" };
     } else {
@@ -107,8 +109,8 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
             }, session);
           }
           const result = await records.updateOne({ ...identity, revision: editTarget.revision }, {
-            $set: { ...fields, ...(uploaded ? { invoice: uploaded } : {}), updatedAt: now },
-            $unset: { verifiedAt: "", stockProductId: "" }, $inc: { revision: 1 },
+            $set: { ...fields, ...currency, ...(uploaded ? { invoice: uploaded } : {}), updatedAt: now },
+            $unset: { verifiedAt: "", stockProductId: "", ...(price.usdRate ? {} : { currency: "", usdRate: "" }) }, $inc: { revision: 1 },
           }, { session });
           if (!result.matchedCount) {
             if (prior?.stockProductId) throw new Error("Supply changed during receipt reversal");
@@ -123,7 +125,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
       } else {
         try {
           const record = {
-            ...fields, invoice: uploaded, _id, number: await nextSupplyNumber(), supplierId: actor._id,
+            ...fields, ...currency, invoice: uploaded, _id, number: await nextSupplyNumber(), supplierId: actor._id,
             ...(requestId ? { requestId } : {}), revision: 0, createdAt: now, updatedAt: now,
           };
           if (requestId) {

@@ -1,3 +1,4 @@
+import { financeMoney, type Currency } from "./finance";
 import type { Role } from "./workers";
 import type { Unit } from "./quantity";
 
@@ -28,6 +29,8 @@ export type SupplyExpense = {
   quantity: number;
   unit: Unit;
   price: string;
+  currency?: Currency;
+  usdRate?: number | null;
   from: string;
   recipientId: string;
   recipientName: string;
@@ -46,14 +49,9 @@ export function supplyTotal(quantity: number, scale: number, price: string) {
   return (BigInt(quantity) * BigInt(price) + denominator / BigInt(2)) / denominator;
 }
 
-export function supplyMoney(value: bigint, locale: string) {
-  const hundred = BigInt(100);
-  const fraction = String(value % hundred).padStart(2, "0");
-  return new Intl.NumberFormat(locale, {
-    style: "currency", currency: "UZS", minimumFractionDigits: 2, maximumFractionDigits: 2,
-  }).formatToParts(value / hundred).map((part) => part.type === "fraction" ? fraction : part.value).join("");
+export function supplyMoney(value: bigint, locale: string, currency: Currency = "UZS") {
+  return financeMoney(locale)(value, currency);
 }
-
 
 export const supplyOrders = ["newest", "oldest", "name"] as const;
 export const supplyStatuses = ["verified", "unverified"] as const;

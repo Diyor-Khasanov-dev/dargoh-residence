@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { Dropdown } from "@/app/ui/dropdown";
-import { amountField, paymentMethods, type PaymentMethod } from "@/lib/finance";
+import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
+import { paymentMethods, type PaymentMethod } from "@/lib/finance";
 import { futurePaymentsPath, paymentStatuses, type PaymentQuery } from "@/lib/future-payments";
 import { messages, type Locale } from "@/lib/messages";
 import { manageFuturePayment, saveFuturePayment } from "./actions";
@@ -41,7 +42,7 @@ export function PaymentFilters({ query, locale }: { query: PaymentQuery; locale:
 }
 
 export function PaymentForm({ id, payment, query, today, locale, closeUrl }: {
-  id: string; payment?: { purpose: string; payee: string; category: string; dueDate: string; amount: string; revision: number; method?: PaymentMethod };
+  id: string; payment?: { purpose: string; payee: string; category: string; dueDate: string; amount: string; usdRate?: number | null; paymentComment?: string; revision: number; method?: PaymentMethod };
   query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
 }) {
   const t = messages[locale];
@@ -72,14 +73,8 @@ export function PaymentForm({ id, payment, query, today, locale, closeUrl }: {
       <div className="setting-row"><label htmlFor="payment-due">{t.paymentDeadline}</label>
         <input id="payment-due" name="dueDate" type="date" required defaultValue={payment?.dueDate ?? today} />
       </div>
-      <div className="setting-row"><label htmlFor="payment-amount">{t.amount} (UZS)</label>
-        <input id="payment-amount" name="amount" inputMode="decimal" required maxLength={15}
-          defaultValue={payment ? amountField(payment.amount) : ""} />
-      </div>
-      <div className="setting-row"><label htmlFor="planned-method">{t.paymentMethod}</label>
-        <Dropdown id="planned-method" name="method" required value={method} onChange={setMethod}
-          placeholder={t.paymentMethod} options={methodChoices(locale)} />
-      </div>
+      <MoneyFields id="payment" locale={locale} label={t.amount} initial={payment} />
+      <PaymentMethodFields id="planned-method" locale={locale} method={method} onChange={setMethod} initialComment={payment?.paymentComment} />
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
@@ -89,8 +84,8 @@ export function PaymentForm({ id, payment, query, today, locale, closeUrl }: {
   );
 }
 
-export function PaymentManagement({ id, revision, operation, query, today, locale, closeUrl, plannedMethod }: {
-  id: string; plannedMethod?: PaymentMethod; revision: number; operation: "register" | "delete"; query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
+export function PaymentManagement({ id, revision, operation, query, today, locale, closeUrl, plannedMethod, plannedAmount, plannedComment }: {
+  id: string; plannedAmount?: { amount: string; usdRate?: number | null }; plannedComment?: string; plannedMethod?: PaymentMethod; revision: number; operation: "register" | "delete"; query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
 }) {
   const t = messages[locale];
   const [method, setMethod] = useState<string>(plannedMethod ?? "");
@@ -108,10 +103,8 @@ export function PaymentManagement({ id, revision, operation, query, today, local
         <div className="setting-row"><label htmlFor="payment-registered-date">{t.paymentActualDate}</label>
           <input id="payment-registered-date" name="registeredDate" type="date" required defaultValue={today} max={today} />
         </div>
-        <div className="setting-row"><label htmlFor="actual-payment-method">{t.paymentMethod}</label>
-          <Dropdown id="actual-payment-method" name="method" required value={method} onChange={setMethod}
-            placeholder={t.paymentMethod} options={methodChoices(locale)} />
-        </div>
+        <MoneyFields id="actual-payment" locale={locale} label={t.amount} initial={plannedAmount} />
+        <PaymentMethodFields id="actual-payment-method" locale={locale} method={method} onChange={setMethod} initialComment={plannedComment} />
         <p className="field-help worker-form-error">{t.paymentRegisterHelp}</p>
       </> : <p className="worker-confirm">{t.paymentDeletePrompt}</p>}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}

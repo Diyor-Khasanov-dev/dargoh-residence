@@ -93,8 +93,8 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
               const values = [
                 dateFormat.format(new Date(entry.date)), entry.product,
                 `${formatQuantity(entry.quantity, entry.unit, numberLocale)} ${t[entry.unit]}`,
-                supplyMoney(BigInt(entry.price), numberLocale),
-                supplyMoney(supplyTotal(entry.quantity, unitScale(entry.unit), entry.price), numberLocale),
+                supplyMoney(BigInt(entry.price), numberLocale, entry.currency),
+                supplyMoney(supplyTotal(entry.quantity, unitScale(entry.unit), entry.price), numberLocale, entry.currency),
                 entry.from, entry.recipientName,
               ];
               const verification = canVerify && !entry.verifiedAt
@@ -140,7 +140,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
             <ApprovalGate key={`edit-${selected.revision}`} status={editApproval} target={editTarget} locale={locale}>
               <SupplyForm id={selected._id} entry={{
                 _id: selected._id, number: selected.number, date: selected.date, product: selected.product,
-                quantity: selected.quantity, unit: selected.unit, price: selected.price, from: selected.from,
+                quantity: selected.quantity, unit: selected.unit, price: selected.price, currency: selected.currency, usdRate: selected.usdRate, from: selected.from,
                 recipientId: selected.recipientId, recipientName: selected.recipientName, revision: selected.revision,
                 hasInvoice: Boolean(selected.invoice), requestId: selected.requestId,
               }} locale={locale} today={employmentToday()} page={page} recipients={recipients} />

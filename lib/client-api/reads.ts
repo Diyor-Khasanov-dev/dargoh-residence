@@ -15,9 +15,9 @@ import { GET as workerExport } from "@/app/dashboard/workers/excel/route";
 import { activity } from "../activity";
 import { approvals } from "../approval-data";
 import { authCollections } from "../database";
-import { activeDebt, findDebtPayments, debts, findDebts, type DebtRecord } from "../debt-data";
+import { activeDebt, findDebtPayments, debts, findDebts, listCreditors, type DebtRecord } from "../debt-data";
 import { debtAmounts, parseDebtQuery } from "../debts";
-import { financePeriodBounds, parseFinanceQuery } from "../finance";
+import { financePeriodBounds, parseFinanceQuery, toUzsMinorUnits } from "../finance";
 import { financeTotals, findFinance, getLegacyUsdRate, listFinance } from "../finance-data";
 import { findPayments, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
@@ -63,7 +63,9 @@ function debtInfo(debt: DebtRecord) {
 
 function supplyInfo(item: SupplyExpense) {
   const { invoice: attachment, ...record } = item;
-  return { ...record, verified: Boolean(item.verifiedAt), total: supplyTotal(item.quantity, unitScale(item.unit), item.price),
+  const total = supplyTotal(item.quantity, unitScale(item.unit), item.price);
+  return { ...record, currency: item.currency ?? "UZS", verified: Boolean(item.verifiedAt), total,
+    totalUzs: item.usdRate ? toUzsMinorUnits(total, item.usdRate) : total,
     invoiceUrl: attachment ? `/api/v1/supply/invoice?id=${encodeURIComponent(item._id)}` : null };
 }
 
@@ -97,7 +99,13 @@ export const reads: readonly Endpoint[] = [
       }), { income: { total: BigInt(0), missingRates: 0 }, expense: { total: BigInt(0), missingRates: 0 } });
       return { period, currency: "UZS", totals: summarize(all), methods: { cash: summarize(groups.cash), transfer: summarize(groups.transfer), other: summarize(groups.other) } };
     }, "?period=monthly"),
-  read("debts", financeRoles, "Get debts, paid amounts, balance and overpayments. Filter by q, status or order. Pass id for one debt and its paginated payments.",
+  read("debts/creditors", financeRoles, "List creditors grouped by name with combined UZS balances. Filter by q, status and order.",
+    async ({ query }) => {
+      const page = pageNumber(query);
+      const rows = await listCreditors({ ...parseDebtQuery(query), page }, pageSize);
+      return pageOf(rows.map(row => ({ ...row, ...debtAmounts(BigInt(row.amount.toString()), BigInt(row.paid.toString())) })), page);
+    }),
+  read("debts", financeRoles, "Get debts, paid amounts, balance and overpayments. Filter by creditor, q, status or order. Pass id for one debt and its paginated payments.",
     async ({ query }) => {
       if (query.id) {
         const id = recordId(query);
@@ -198,7 +206,10 @@ export const reads: readonly Endpoint[] = [
       if (query.template === "1") requireRole(account.role, accountants);
       return financeExport(request);
     }, "?method=transfer&sort=newest"),
-  read("debts/export", financeRoles, "Download matching debts. Filters match the debts list.", ({ request }) => debtExport(request), "?status=debtUnpaid"),
+  read("debts/export", financeRoles, "Download one creditor’s filtered history. The creditor query parameter is required.", ({ request, query }) => {
+      if (!parseDebtQuery(query).creditor) throw new ApiError(400, "checkFields");
+      return debtExport(request);
+    }, "?creditor=Supplier&status=debtUnpaid"),
   read("future-payments/export", financeRoles, "Download matching payment plans. Filters match the plans list.", ({ request }) => paymentExport(request), "?status=paymentPlanned"),
   read("warehouse/export", stockRoles, "Download filtered inventory for your role.", ({ request }) => warehouseExport(request), "?order=status"),
   read("warehouse/movements/export", stockRoles, "Download movements for a product. Require id; supports kind and order.",

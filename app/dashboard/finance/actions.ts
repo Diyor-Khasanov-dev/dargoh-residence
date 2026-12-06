@@ -7,7 +7,7 @@ import { Decimal128, MongoServerError } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { completeMutation } from "@/lib/mutation-result";
 import { financeEditable, financeEntries, requireAccountant } from "@/lib/finance-data";
-import { currencies, entryKinds, financePath, financeUrl, parseAmount, parseFinanceQuery, parseRate, paymentMethods } from "@/lib/finance";
+import { currencies, entryKinds, financePath, financeUrl, parsePaymentComment, parseAmount, parseFinanceQuery, parseRate, paymentMethods } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { isEmploymentDate } from "@/lib/workers";
 
@@ -44,6 +44,8 @@ export async function saveEntry(_previous: State, form: FormData): Promise<State
   const date = text(form, "date");
   const kind = entryKinds.find((item) => item === form.get("kind"));
   const method = paymentMethods.find((item) => item === form.get("method"));
+  const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
+  if (paymentComment === null) return { error: "checkFields" };
   const currency = currencies.find((item) => item === form.get("currency"));
   const counterparty = text(form, "counterparty").trim().replace(/\s+/gu, " ");
   const usdRate = currency === "USD" ? parseRate(text(form, "usdRate")) : null;
@@ -55,7 +57,7 @@ export async function saveEntry(_previous: State, form: FormData): Promise<State
   const entries = financeEntries();
   const now = new Date();
   const amount = Decimal128.fromString(value.toString());
-  const changes = { name, amount, currency, counterparty, usdRate, date, kind, method, updatedAt: now, updatedBy: session._id };
+  const changes = { name, amount, currency, counterparty, usdRate, date, kind, method, paymentComment, updatedAt: now, updatedBy: session._id };
   try {
     if (existing) {
       const error = await approvedMutation(session._id, { scope: "finance", id, revision: existing.revision, operation: "edit" }, async (dbSession) => {
@@ -72,7 +74,7 @@ export async function saveEntry(_previous: State, form: FormData): Promise<State
     }
   } catch (error) {
     if (!editing && error instanceof MongoServerError && error.code === 11000) {
-      const retry = await entries.findOne({ _id: id, revision: 0, createdBy: session._id, name, amount, currency, counterparty, usdRate, date, kind, method, ...financeEditable });
+      const retry = await entries.findOne({ _id: id, revision: 0, createdBy: session._id, name, amount, currency, counterparty, usdRate, date, kind, method, paymentComment, ...financeEditable });
       if (!retry) return { error: "financeChanged" };
     } else {
       console.error("Finance save failed", error instanceof Error ? error.name : "Unknown error");
