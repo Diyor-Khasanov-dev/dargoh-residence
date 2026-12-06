@@ -1185,7 +1185,7 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 .notification-bell { display: grid; place-items: center; transform-origin: center 15%; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .notification-bell[data-ring="true"] { animation: notification-ring .85s ease-in-out; }
+  .notification-bell[data-ring="true"] { animation: notification-ring .85s ease-in-out infinite; }
   @keyframes notification-ring {
     0%, 100% { transform: rotate(0); }
     14% { transform: rotate(24deg); }
