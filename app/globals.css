@@ -950,8 +950,6 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
 .dashboard-nav .approval-badge { order: 1; }
 .finance-entry-rate { display: block; margin-top: .2rem; }
 
-.supply-table td { overflow-wrap: anywhere; }
-.supply-table tbody th { min-width: 4.5rem; }
 .supply-verify { margin-top: .4rem; }
 .worker-status[data-status="verified"] { background: #e5f4eb; color: #185636; }
 .worker-status[data-status="unverified"] { background: var(--gold-soft); color: var(--gold-ink); }
@@ -1214,4 +1212,71 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 @container dashboard (width < 49rem) {
   .records-table td.transport-cell { grid-column: 1 / -1; }
   .movement-transport { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+}
+
+.supply-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .85rem;
+  margin-bottom: .8rem;
+}
+
+.supply-filters .finance-periods { margin: 0; }
+.supply-table th, .supply-table td { vertical-align: middle; }
+.supply-table tbody th.supply-item { min-width: 10rem; }
+.supply-table .worker-name-link { font-weight: 800; }
+.supply-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .15rem .6rem;
+  margin-top: .2rem;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.supply-meta time { white-space: nowrap; }
+.supply-meta > span { color: var(--gold-ink); }
+.supply-parties dl { display: grid; gap: .35rem; }
+.supply-parties dt, .supply-detail-list dt, .supply-amount small { color: var(--muted); font-size: .75rem; line-height: 1.35; }
+.supply-parties dd { overflow-wrap: anywhere; font-weight: 650; }
+.supply-quantity div { display: grid; gap: .2rem; font-variant-numeric: tabular-nums; }
+.supply-quantity div span { white-space: nowrap; }
+.supply-amount { font-variant-numeric: tabular-nums; }
+.supply-amount strong { font-size: .95rem; white-space: nowrap; }
+.supply-amount small { display: block; margin-top: .3rem; }
+.supply-amount b { display: block; margin-top: .12rem; color: var(--ink); white-space: nowrap; }
+.supply-table .worker-status { white-space: nowrap; }
+.supply-table td.supply-row-actions { min-width: 0; }
+.supply-row-actions > div { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.supply-row-actions .invoice-trigger, .supply-pay { white-space: nowrap; }
+.supply-row-actions .invoice-thumbnail { flex: none; width: 1.9rem; height: 1.9rem; }
+.supply-detail-number { margin: 1rem 1rem .5rem; color: var(--gold-ink); font-weight: 750; }
+.supply-detail-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .65rem;
+  padding: 0 1rem 1rem;
+}
+.supply-detail-list > div { min-width: 0; padding: .65rem .8rem; border: 1px solid var(--line-soft); border-radius: .55rem; }
+.supply-detail-list dd { margin: .2rem 0 0; overflow-wrap: anywhere; font-size: .9rem; font-weight: 650; white-space: pre-wrap; }
+
+@container dashboard (width >= 49rem) {
+  .supply-table th, .supply-table td { padding-inline: clamp(.6rem, 1.1cqi, 1rem); }
+  .supply-table td.supply-amount, .supply-table th:nth-child(4) { text-align: end; }
+  .supply-table td.supply-row-actions { width: 1%; }
+  .supply-row-actions > div { display: grid; justify-items: start; }
+}
+
+@container dashboard (width < 49rem) {
+  .supply-table tbody th.supply-item { min-width: 0; grid-column: 1; grid-row: 1; padding-bottom: 0; }
+  .supply-table tbody td.supply-status { grid-column: 2; grid-row: 1; justify-self: end; justify-items: end; }
+  .supply-table .supply-status .worker-status { white-space: normal; overflow-wrap: normal; text-align: end; }
+  .supply-table tbody th .worker-name-link { min-height: 2.25rem; }
+  .supply-table tbody td.supply-parties { grid-column: 1 / -1; }
+  .supply-parties dl { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: .5rem; }
+  .supply-table td.supply-row-actions { grid-column: 1 / -1; width: 100%; padding-top: .65rem; border-top: 1px solid var(--line-soft); }
+  .supply-table td.supply-row-actions > div { width: 100%; gap: .5rem; }
+  .supply-row-actions :is(.invoice-trigger, .supply-pay) { flex: 0 1 auto; }
+  .supply-amount strong, .supply-amount b { white-space: normal; }
 }
