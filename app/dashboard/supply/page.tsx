@@ -1,3 +1,4 @@
+import { findRequest } from "@/lib/request-data";
 import { ExcelLink, TableChoices } from "@/app/ui/table-controls";
 import { tableOrder, tableUrl } from "@/lib/table-query";
 import { randomUUID } from "node:crypto";
@@ -44,6 +45,9 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
     selection && isWarehouseId(selection) ? records.findOne({ _id: selection, ...filter }) : null,
   ]);
   const closeUrl = url(page);
+  const requestId = selection === "new" && typeof params.request === "string" ? params.request : undefined;
+  const request = requestId && isWarehouseId(requestId) ? await findRequest(requestId, actor.role) : null;
+  if (requestId && (!request || request.supplyId)) redirect(closeUrl);
   if (selection && selection !== "new" && !selected) redirect(closeUrl);
   const editTarget = selected ? { scope: "supply" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
   const deleteTarget = editTarget && { ...editTarget, operation: "delete" as const };
@@ -138,13 +142,13 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
                 _id: selected._id, number: selected.number, date: selected.date, product: selected.product,
                 quantity: selected.quantity, unit: selected.unit, price: selected.price, from: selected.from,
                 recipientId: selected.recipientId, recipientName: selected.recipientName, revision: selected.revision,
-                hasInvoice: Boolean(selected.invoice),
+                hasInvoice: Boolean(selected.invoice), requestId: selected.requestId,
               }} locale={locale} today={employmentToday()} page={page} recipients={recipients} />
             </ApprovalGate>
             <ApprovalGate key={`delete-${selected.revision}`} status={deleteApproval} target={deleteTarget} locale={locale}>
               <SupplyDelete id={selected._id} revision={selected.revision} page={page} locale={locale} />
             </ApprovalGate>
-          </> : <SupplyForm id={randomUUID()} locale={locale} today={employmentToday()} page={page} recipients={recipients} />}
+          </> : <SupplyForm id={randomUUID()} request={request ?? undefined} locale={locale} today={employmentToday()} page={page} recipients={recipients} />}
         </RouteDialog>
       )}
     </section>

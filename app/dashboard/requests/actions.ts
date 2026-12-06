@@ -7,10 +7,11 @@ import { approvedMutation } from "@/lib/approval-data";
 import { approvalsPath } from "@/lib/approvals";
 import type { MessageKey } from "@/lib/messages";
 import { parseQuantity, units } from "@/lib/quantity";
-import { activeRequest, warehouseRequests } from "@/lib/request-data";
+import { activeRequest, pendingRequest, unassignedRequest, warehouseRequests } from "@/lib/request-data";
 import { isWarehouseId, productName } from "@/lib/warehouse";
 import { requireWarehouseman } from "@/lib/warehouse-data";
-import { requestsPath, requestsUrl } from "@/lib/warehouse-requests";
+import { requireDirector } from "@/lib/worker-data";
+import { requestDecisions, requestsPath, requestsUrl } from "@/lib/warehouse-requests";
 
 type State = { error?: MessageKey };
 
@@ -28,6 +29,7 @@ function complete(form: FormData): never {
   const page = text(form, "page");
   revalidatePath(requestsPath);
   revalidatePath(approvalsPath);
+  revalidatePath("/dashboard/notifications");
   completeMutation(requestsUrl(/^\d{1,5}$/.test(page) ? Math.max(1, Number(page)) : 1));
 }
 
@@ -47,15 +49,15 @@ export async function saveRequest(_previous: State, form: FormData): Promise<Sta
   try {
     if (revision !== null) {
       const error = await approvedMutation(actor._id, { scope: "request", id, revision, operation: "edit" }, async (session) => {
-        const result = await entries.updateOne({ _id: id, revision, ...activeRequest }, {
-          $set: fields, $inc: { revision: 1 },
+        const result = await entries.updateOne({ _id: id, revision, ...activeRequest, ...unassignedRequest }, {
+          $set: { ...fields, status: "pending" }, $unset: { decidedAt: "", decidedBy: "" }, $inc: { revision: 1 },
         }, { session });
         if (!result.matchedCount) return "approvalStale";
       });
       if (error) return { error };
     } else {
       try {
-        await entries.insertOne({ _id: id, ...fields, createdBy: actor._id, creatorName: actor.fullName ?? actor.username,
+        await entries.insertOne({ _id: id, ...fields, status: "pending", createdBy: actor._id, creatorName: actor.fullName ?? actor.username,
           createdAt: new Date(), revision: 0 });
       } catch (error) {
         if (!(error instanceof MongoServerError) || error.code !== 11000) throw error;
@@ -79,7 +81,7 @@ export async function deleteRequest(_previous: State, form: FormData): Promise<S
 
   try {
     const error = await approvedMutation(actor._id, { scope: "request", id, revision, operation: "delete" }, async (session) => {
-      const result = await warehouseRequests().updateOne({ _id: id, revision, ...activeRequest }, {
+      const result = await warehouseRequests().updateOne({ _id: id, revision, ...activeRequest, ...unassignedRequest }, {
         $set: { deletedAt: new Date() }, $inc: { revision: 1 },
       }, { session });
       if (!result.matchedCount) return "approvalStale";
@@ -89,5 +91,22 @@ export async function deleteRequest(_previous: State, form: FormData): Promise<S
     console.error("Warehouse request deletion failed", error instanceof Error ? error.name : "Unknown error");
     return { error: "saveError" };
   }
+  complete(form);
+}
+
+export async function decideRequest(_previous: State, form: FormData): Promise<State> {
+  const actor = await requireDirector();
+  const id = text(form, "id");
+  const revision = readRevision(form);
+  const status = requestDecisions.find(value => value === form.get("status"));
+  if (!isWarehouseId(id) || revision === null || !status) return { error: "checkFields" };
+
+  const eligible = status === "cancelled"
+    ? { ...activeRequest, status: { $ne: "cancelled" as const } }
+    : pendingRequest;
+  const result = await warehouseRequests().updateOne({ _id: id, revision, ...eligible, ...unassignedRequest }, {
+    $set: { status, decidedBy: actor._id, decidedAt: new Date() }, $inc: { revision: 1 },
+  });
+  if (!result.matchedCount) return { error: "approvalStale" };
   complete(form);
 }

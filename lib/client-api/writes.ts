@@ -6,7 +6,7 @@ import { deleteEntry, saveEntry } from "@/app/dashboard/finance/actions";
 import { importWorkbook } from "@/app/dashboard/finance/excel-action";
 import { manageFuturePayment, saveFuturePayment } from "@/app/dashboard/future-payments/actions";
 import { markActivityRead } from "@/app/dashboard/notifications/actions";
-import { deleteRequest, saveRequest } from "@/app/dashboard/requests/actions";
+import { decideRequest, deleteRequest, saveRequest } from "@/app/dashboard/requests/actions";
 import { updateProfile } from "@/app/dashboard/settings/actions";
 import { deleteSupply, saveSupply, verifySupply } from "@/app/dashboard/supply/actions";
 import { changeMovement, createMovement, deleteProduct, saveProduct, saveStockMinimum } from "@/app/dashboard/warehouse/actions";
@@ -70,10 +70,11 @@ export const writes: readonly Endpoint[] = [
   write("warehouse/products/delete", warehousemen, "Delete a product with no movements and with approval.", reference, f => deleteProduct({}, f)),
   write("warehouse/products/minimum", directors, "Set the minimum in the product's unit. Pass the previous stored threshold, or an empty string if unset.",
     JSON.stringify({ id, previousMinimum: "", threshold: "5" }), f => saveStockMinimum({}, f)),
-  write("requests/save", warehousemen, "Create a request. Include revision to edit with approval. A request does not modify stock.",
+  write("requests/save", warehousemen, "Create a request. Creates a pending request. Editing with approval resets the request to pending.",
     JSON.stringify({ id, product: "Cement", unit: "kg", quantity: "25", note: "For repairs" }), f => saveRequest({}, f)),
+  write("requests/decide", directors, "Approve or cancel a procurement request with its current revision. Only approved requests are visible to suppliers.", JSON.stringify({ id, revision: 0, status: "approved" }), f => decideRequest({}, f)),
   write("requests/delete", warehousemen, "Delete a warehouse request with approval.", reference, f => deleteRequest({}, f)),
-  write("supply/save", suppliers, "Create a supply expense and attach a JPEG, PNG or WebP up to 4 MiB. Send the assigned warehouseman's id as recipient. Editing with revision requires approval and may keep the existing invoice.",
+  write("supply/save", suppliers, "Create a supply expense and attach a JPEG, PNG or WebP up to 4 MiB. Send the assigned warehouseman's id as recipient. Include requestId to fulfill an approved request with its exact product, unit and quantity. Editing with revision requires approval and may keep the existing invoice.",
     `multipart/form-data: id=${id}, date=${money.date}, product=Cement, unit=kg, quantity=25, price=2500, from=Merchant, recipient=<worker-id>, invoice=@invoice.jpg`, f => saveSupply({}, f), "invoice"),
   write("supply/delete", suppliers, "Delete an owned supply with approval. A linked receipt is reversed if stock allows.", reference, f => deleteSupply({}, f)),
   write("supply/verify", warehousemen, "Verify an assigned supply and post one receipt. Include conversionUnit and factor when required.", reference, f => verifySupply({}, f)),

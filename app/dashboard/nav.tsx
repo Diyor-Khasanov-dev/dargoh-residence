@@ -129,8 +129,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
           {languageSwitch}
           {canViewFinance(role) && <Link href={notificationsPath} className="topbar-control topbar-notifications"
             aria-label={t.notifications} aria-describedby="finance-activity-count" title={t.notifications} aria-current={pathname === notificationsPath ? "page" : undefined}>
-            <Bell size={19} aria-hidden="true" />
-            <ApprovalBadge id="finance-activity-count" label={t.activityUnread} endpoint="/api/activity-count" />
+            <ApprovalBadge id="finance-activity-count" label={t.activityUnread} endpoint="/api/activity-count" bell />
           </Link>}
           {role === "director" ? <Link href="/dashboard/settings" className="topbar-profile" aria-label={t.settings} title={t.settings}
             aria-current={pathname === "/dashboard/settings" ? "page" : undefined}>

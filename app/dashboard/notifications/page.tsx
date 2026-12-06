@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Bell } from "lucide-react";
+import { pendingRequest, warehouseRequests } from "@/lib/request-data";
+import { requestsUrl } from "@/lib/warehouse-requests";
 import { activity } from "@/lib/activity";
 import { debtUrl } from "@/lib/debts";
 import { financeMoney, financePath } from "@/lib/finance";
@@ -24,10 +26,11 @@ export default async function Notifications({ searchParams }: PageProps<"/dashbo
   const size = 30;
   const through = new Date();
   const today = employmentToday();
-  const [events, reminders] = await Promise.all([
+  const [events, reminders, requests] = await Promise.all([
     actor.role === "director" ? activity().find({ createdAt: { $lte: through } }).sort({ _id: -1 })
       .skip((page - 1) * size).limit(size + 1).toArray() : [],
     paymentReminders(today),
+    actor.role === "director" ? warehouseRequests().find(pendingRequest, { projection: { product: 1 } }).sort({ createdAt: -1 }).limit(30).toArray() : [],
   ]);
   const numericLocale = locale === "uz" ? "uz-Latn-UZ" : "ru-RU";
   const deadline = new Intl.DateTimeFormat(numericLocale, { dateStyle: "medium", timeZone: "UTC" });
@@ -45,6 +48,14 @@ export default async function Notifications({ searchParams }: PageProps<"/dashbo
           <button className="button-secondary" type="submit">{t.markAllRead}</button>
         </form>}
       </header>
+      {requests.length > 0 && <section className="payment-reminders" aria-labelledby="request-review-heading">
+        <h2 id="request-review-heading" className="finance-section-title">{t.reviewRequests}</h2>
+        <ul className="activity-list">{requests.map(item => <li key={item._id}>
+          <Link className="text-link" href={requestsUrl(1, item._id)}>{item.product}</Link>
+          <span className="worker-status" data-status="scheduled">{t.requestPending}</span>
+        </li>)}</ul>
+        {requests.length === 30 && <Link href={requestsUrl()} className="text-link">{t.requests}</Link>}
+      </section>}
       {reminders.length > 0 && <section aria-labelledby="payment-reminders-heading" className="payment-reminders">
         <h2 id="payment-reminders-heading" className="finance-section-title">{t.paymentReminders}</h2>
         <ul className="activity-list">{reminders.map((item) => {
