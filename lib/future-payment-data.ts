@@ -24,6 +24,8 @@ export type FuturePayment = {
 
 export const activePayments = { deletedAt: { $exists: false } } as const;
 
+export const editablePayments = { ...activePayments, postedToFinance: { $exists: false } } as const;
+
 export function futurePayments() {
   return getDatabase().collection<FuturePayment>("future_payments");
 }

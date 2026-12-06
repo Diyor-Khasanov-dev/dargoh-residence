@@ -21,7 +21,7 @@ import { financePeriodBounds, parseFinanceQuery } from "../finance";
 import { financeTotals, findFinance, getLegacyUsdRate, listFinance } from "../finance-data";
 import { findPayments, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
-import { activeRequest, findRequests } from "../request-data";
+import { findRequest, findRequests } from "../request-data";
 import { availableWarehousemen, findSupply, supplierOverview, supplyExpenses, visibleSupply } from "../supply-data";
 import { supplyOrders, supplyStatuses, supplyTotal, type SupplyExpense } from "../supply";
 import { unitScale } from "../quantity";
@@ -143,7 +143,7 @@ export const reads: readonly Endpoint[] = [
     }),
   read("requests", staff, "Read warehouse requests. Sort by order and paginate with page. Pass id for one request.",
     async ({ query }) => {
-      if (query.id) return nonNull(await findRequests().filter({ ...activeRequest, _id: recordId(query) }).next());
+      if (query.id) return nonNull(await findRequest(recordId(query)));
       const page = pageNumber(query);
       return pageOf(await cursorPage(findRequests(tableOrder(requestOrders, query.order)), page), page);
     }, "?order=newest&page=1"),

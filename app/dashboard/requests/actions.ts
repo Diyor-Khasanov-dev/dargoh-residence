@@ -8,7 +8,7 @@ import { approvalsPath } from "@/lib/approvals";
 import type { MessageKey } from "@/lib/messages";
 import { parseQuantity, units } from "@/lib/quantity";
 import { activeRequest, warehouseRequests } from "@/lib/request-data";
-import { isWarehouseId, productName, stockDestination } from "@/lib/warehouse";
+import { isWarehouseId, productName } from "@/lib/warehouse";
 import { requireWarehouseman } from "@/lib/warehouse-data";
 import { requestsPath, requestsUrl } from "@/lib/warehouse-requests";
 
@@ -38,13 +38,12 @@ export async function saveRequest(_previous: State, form: FormData): Promise<Sta
   const name = productName(text(form, "product"));
   const unit = units.find((item) => item === form.get("unit"));
   const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
-  const destination = stockDestination(form);
   const note = text(form, "note").trim();
   if (!isWarehouseId(id) || (form.has("revision") && revision === null) || !name || !unit ||
-      quantity === null || !destination || note.length > 500) return { error: "checkFields" };
+      quantity === null || note.length > 500) return { error: "checkFields" };
 
   const entries = warehouseRequests();
-  const fields = { product: name.name, unit, quantity, destination, note };
+  const fields = { product: name.name, unit, quantity, note };
   try {
     if (revision !== null) {
       const error = await approvedMutation(actor._id, { scope: "request", id, revision, operation: "edit" }, async (session) => {

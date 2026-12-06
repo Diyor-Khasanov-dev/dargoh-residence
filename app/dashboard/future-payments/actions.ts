@@ -3,9 +3,11 @@
 import { Decimal128, MongoServerError } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { completeMutation } from "@/lib/mutation-result";
+import { approvedMutation } from "@/lib/approval-data";
+import { approvalsPath } from "@/lib/approvals";
 import { recordActivity } from "@/lib/activity";
 import { databaseTransaction } from "@/lib/database";
-import { activePayments, futurePayments } from "@/lib/future-payment-data";
+import { activePayments, editablePayments, futurePayments } from "@/lib/future-payment-data";
 import { futurePaymentsPath, parsePaymentQuery, paymentUrl, type PaymentQuery } from "@/lib/future-payments";
 import { financePath, parseAmount, paymentMethods } from "@/lib/finance";
 import { financeEntries, requireAccountant } from "@/lib/finance-data";
@@ -22,6 +24,7 @@ function text(form: FormData, key: string) {
 
 function complete(query: PaymentQuery, id?: string): never {
   revalidatePath(futurePaymentsPath);
+  revalidatePath(approvalsPath);
   revalidatePath("/dashboard/notifications");
   revalidatePath(financePath);
   revalidatePath("/dashboard");
@@ -48,10 +51,14 @@ export async function saveFuturePayment(query: PaymentQuery, _previous: State, f
   const now = new Date();
   try {
     if (editing) {
-      const update = await futurePayments().updateOne({ ...identity, revision: Number(rawRevision), postedToFinance: { $exists: false } }, {
-        $set: { ...fields, updatedAt: now }, $inc: { revision: 1 },
+      const revision = Number(rawRevision);
+      const error = await approvedMutation(actor._id, { scope: "futurePayment", id, revision, operation: "edit" }, async (session) => {
+        const update = await futurePayments().updateOne({ ...identity, ...editablePayments, revision }, {
+          $set: { ...fields, updatedAt: now }, $inc: { revision: 1 },
+        }, { session });
+        if (!update.matchedCount) return "paymentChanged";
       });
-      if (!update.matchedCount) return { error: "paymentChanged" };
+      if (error) return { error };
     } else {
       await futurePayments().insertOne({ _id: id, ...fields, owner: actor._id, revision: 0, createdAt: now, updatedAt: now });
     }
@@ -79,13 +86,16 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
   }
   const now = new Date();
   const identity = { _id: id, owner: actor._id, ...activePayments };
-  const target = { ...identity, revision: Number(revision), postedToFinance: { $exists: false } };
+  const target = { ...identity, ...editablePayments, revision: Number(revision) };
   try {
     if (operation === "delete") {
-      const result = await futurePayments().updateOne(target, {
-        $set: { deletedAt: now, updatedAt: now }, $inc: { revision: 1 },
+      const error = await approvedMutation(actor._id, { scope: "futurePayment", id, revision: target.revision, operation: "delete" }, async (session) => {
+        const result = await futurePayments().updateOne(target, {
+          $set: { deletedAt: now, updatedAt: now }, $inc: { revision: 1 },
+        }, { session });
+        if (!result.matchedCount) return "paymentChanged";
       });
-      if (!result.matchedCount) return { error: "paymentChanged" };
+      if (error) return { error };
     } else if (method) {
       const saved = await databaseTransaction(async (session) => {
         const payment = await futurePayments().findOneAndUpdate({ ...target, registeredDate: { $exists: false } }, {

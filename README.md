@@ -55,7 +55,7 @@ Sign in as `director` at http://localhost:3000. Remove `DIRECTOR_PASSWORD` from 
 - A supplier submits a JPEG, PNG, or WebP invoice of up to 4 MB and assigns an active warehouseman. Verification posts one warehouse receipt and creates no Finance entry. When the supplier unit differs from the existing stock unit, the warehouseman enters a factor during verification. Approved edits or deletions reverse a linked receipt when stock history permits. Historical verified supplies are never automatically backfilled.
 - Edits and deletions require director approval for the specific worker, operation, record, and revision. A successful mutation consumes its approval. The director manages worker accounts directly. Deleting a worker revokes access and preserves operational records. Reassign pending supplies through the supplier edit and approval flow if their warehouse recipient leaves. The director’s feed shows committed finance and stock events.
 
-The **Requests** page is visible to every staff role. Warehousemen create material requests with quantity, unit, destination, and an optional note. Editing or deleting one requires director approval. Requests do not modify inventory.
+The **Requests** page is visible to every staff role. Warehousemen create material requests with a product, quantity, unit, and an optional note. Editing or deleting one requires director approval. Requests do not modify inventory.
 
 ## Debts
 
@@ -65,7 +65,7 @@ Posting a payment writes one linked Finance expense for the full amount and upda
 
 ## Future payments
 
-Directors and accountants share one UZS schedule. Accountants choose cash, transfer, or other when planning payments. They may edit, register, or delete entries they created before the entries are posted to Finance. Edits use a revision check. Directors can view and filter the schedule. This workflow has no approval actions. Excel exports stream all rows matching the active filters.
+Directors and accountants share one UZS schedule. Accountants choose cash, transfer, or other when planning payments. Accountants can register their own payments. Editing or deleting an owned payment before it is posted to Finance requires director approval for the specific operation and revision. Directors can view and filter the schedule and decide permission requests from Approvals. Excel exports stream all rows matching the active filters.
 
 The notification bell and inbox show in-app reminders starting three calendar days before the deadline in Asia/Tashkent. They remain visible through the deadline until marked paid. Registration records the actual date and payment method and posts one linked Finance expense in the same MongoDB transaction. Posted schedules and their ledger entries are read-only. Older registered entries are preserved without creating expenses for them again. The accountant dashboard and Finance summaries show income, expenses, and balance for each payment method.
 

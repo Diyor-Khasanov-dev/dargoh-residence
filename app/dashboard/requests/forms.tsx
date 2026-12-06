@@ -6,7 +6,6 @@ import { Dropdown } from "@/app/ui/dropdown";
 import { messages, type Locale } from "@/lib/messages";
 import { quantityField, units, type Unit } from "@/lib/quantity";
 import type { WarehouseRequest } from "@/lib/warehouse-requests";
-import { DestinationFields } from "../warehouse/stock-fields";
 import { deleteRequest, saveRequest } from "./actions";
 
 function Fields({ id, page, revision }: { id: string; page: number; revision?: number }) {
@@ -19,7 +18,7 @@ function Fields({ id, page, revision }: { id: string; page: number; revision?: n
 
 export function RequestForm({ id, page, locale, closeUrl, request }: {
   id: string; page: number; locale: Locale; closeUrl: string;
-  request?: Pick<WarehouseRequest, "product" | "unit" | "quantity" | "destination" | "note" | "revision">;
+  request?: Pick<WarehouseRequest, "product" | "unit" | "quantity" | "note" | "revision">;
 }) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(saveRequest, {});
@@ -47,7 +46,6 @@ export function RequestForm({ id, page, locale, closeUrl, request }: {
         <input id="request-quantity" name="quantity" type="number" defaultValue={request && quantityField(request.quantity, request.unit)}
           min={unit === "pieces" ? 1 : .001} step={unit === "pieces" ? 1 : .001} max={1000000} required />
       </div>
-      <DestinationFields locale={locale} initial={request?.destination} />
       <div className="setting-row">
         <label htmlFor="request-note">{t.requestNote}</label>
         <textarea id="request-note" name="note" defaultValue={request?.note} rows={3} maxLength={500} />

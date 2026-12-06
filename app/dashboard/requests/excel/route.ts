@@ -15,10 +15,8 @@ export async function GET(request: Request) {
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tashkent" });
   return tableWorkbook(request, "dargoh-requests", t.requests, [
     { header: t.productName, width: 32 }, { header: t.quantity, width: 16 }, { header: t.unit, width: 18 },
-    { header: t.destinationRecipient, width: 28 }, { header: t.destinationBlock, width: 15 },
-    { header: t.destinationFloor, width: 15 }, { header: t.date, width: 16 },
+    { header: t.date, width: 16 },
   ], workbookRows(findRequests(order), (entry) => [
-    entry.product, entry.quantity / unitScale(entry.unit), t[entry.unit], entry.destination.recipient,
-    entry.destination.block, entry.destination.floor, date.format(entry.createdAt),
+    entry.product, entry.quantity / unitScale(entry.unit), t[entry.unit], date.format(entry.createdAt),
   ]));
 }
