@@ -13,6 +13,7 @@ export type DebtRecord = {
   date: string;
   amount: Decimal128;
   paid: Decimal128;
+  supplyId?: string;
   sourceAmount?: Decimal128 | null;
   usdRate?: number | null;
   createdBy: string;

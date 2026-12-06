@@ -52,7 +52,7 @@ export async function saveDebt(_previous: State, form: FormData): Promise<State>
   try {
     if (revision !== null) {
       const error = await approvedMutation(actor._id, { scope: "debt", id, revision, operation: "edit" }, async (session) => {
-        const result = await debts().updateOne({ _id: id, revision, ...activeDebt }, {
+        const result = await debts().updateOne({ _id: id, revision, supplyId: { $exists: false }, ...activeDebt }, {
           $set: { ...fields, updatedAt: new Date() }, $inc: { revision: 1 },
         }, { session });
         if (!result.matchedCount) return "approvalStale";
@@ -124,7 +124,7 @@ export async function deleteDebt(_previous: State, form: FormData): Promise<Stat
   if (!isWarehouseId(id) || revision === null) return { error: "checkFields" };
   try {
     const error = await approvedMutation(actor._id, { scope: "debt", id, revision, operation: "delete" }, async (session) => {
-      const debt = await debts().findOneAndUpdate({ _id: id, revision, ...activeDebt },
+      const debt = await debts().findOneAndUpdate({ _id: id, revision, supplyId: { $exists: false }, ...activeDebt },
         { $set: { deletedAt: new Date() }, $inc: { revision: 1 } }, { session });
       if (!debt) return "approvalStale";
       await recordActivity(actor, { area: "debts", change: "activityDeleted", title: debt.purpose }, session);

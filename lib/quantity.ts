@@ -40,3 +40,15 @@ export function stockQuantity(quantity: number, unit: Unit, stockUnit: Unit, fac
   }
   return { quantity: Number(result), entered: { unit, quantity, factor: factor.trim().replace(",", ".") } };
 }
+
+export function reverseStockQuantity(quantity: number, unit: Unit, stockUnit: Unit, factor: string) {
+  const match = /^(\d{1,7})(?:[.,](\d{1,6}))?$/.exec(factor.trim());
+  if (!match) return null;
+  const multiplier = BigInt(match[1] + (match[2] ?? "").padEnd(6, "0"));
+  if (multiplier === BigInt(0)) return null;
+  const numerator = BigInt(quantity) * BigInt(unitScale(unit)) * BigInt(1_000_000);
+  const divisor = BigInt(unitScale(stockUnit)) * multiplier;
+  const result = numerator / divisor;
+  return result > BigInt(0) && numerator % divisor === BigInt(0) && result <= BigInt(1_000_000 * unitScale(unit))
+    ? Number(result) : null;
+}

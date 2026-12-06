@@ -5,8 +5,7 @@ import Link from "next/link";
 import { financeTotals, getLegacyUsdRate, listFinance } from "@/lib/finance-data";
 import { financeMoney, financePath, financePeriodBounds, financeSummary, parseFinanceQuery, paymentMethods } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
-import { unitScale } from "@/lib/quantity";
-import { supplyMoney, supplyPath, supplyTotal, supplyUrl } from "@/lib/supply";
+import { supplyMoney, supplyPath, supplyAmount, supplyUrl } from "@/lib/supply";
 import { supplierOverview } from "@/lib/supply-data";
 import { warehousePath } from "@/lib/warehouse";
 import { employmentToday } from "@/lib/workers";
@@ -111,7 +110,7 @@ export async function SupplierOverview({ locale, actor }: {
             const status = entry.verifiedAt ? "verified" : "unverified";
             return <li key={entry._id}><Link href={supplyUrl(1, entry._id)}>
               <div><strong>#{entry.number} · {entry.product}</strong><span>{date.format(new Date(entry.date))} · {entry.recipientName}</span></div>
-              <div className="overview-row-value"><strong>{supplyMoney(supplyTotal(entry.quantity, unitScale(entry.unit), entry.price), numericLocale, entry.currency)}</strong>
+              <div className="overview-row-value"><strong>{supplyMoney(supplyAmount(entry), numericLocale, entry.currency)}</strong>
                 <span className="worker-status" data-status={status}>{t[status]}</span></div>
             </Link></li>;
           })}

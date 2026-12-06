@@ -53,14 +53,14 @@ export async function getRecipient(id: string) {
 export async function supplierOverview(actor: { _id: string; role: "supplier" }) {
   const [result] = await supplyExpenses().aggregate<{
     counts: { _id: boolean; count: number }[];
-    recent: Pick<SupplyExpense, "_id" | "number" | "product" | "date" | "recipientName" | "price" | "currency" | "usdRate" | "quantity" | "unit" | "verifiedAt">[];
+    recent: Pick<SupplyExpense, "_id" | "number" | "product" | "date" | "recipientName" | "price" | "totalAmount" | "currency" | "usdRate" | "quantity" | "unit" | "verifiedAt">[];
   }>([
     { $match: visibleSupply(actor) },
     { $facet: {
       counts: [{ $group: { _id: { $ne: [{ $ifNull: ["$verifiedAt", null] }, null] }, count: { $sum: 1 } } }],
       recent: [
         { $sort: { createdAt: -1, number: -1 } }, { $limit: 5 },
-        { $project: { number: 1, product: 1, date: 1, recipientName: 1, price: 1, currency: 1, usdRate: 1, quantity: 1, unit: 1, verifiedAt: 1 } },
+        { $project: { number: 1, product: 1, date: 1, recipientName: 1, price: 1, totalAmount: 1, currency: 1, usdRate: 1, quantity: 1, unit: 1, verifiedAt: 1 } },
       ],
     } },
   ]).toArray();
