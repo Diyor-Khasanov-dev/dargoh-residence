@@ -13,6 +13,7 @@ export type Activity = {
   actorRole: Actor["role"];
   productId?: string;
   debtId?: string;
+  creditor?: string;
   count?: number;
   createdAt: Date;
   readAt?: Date;

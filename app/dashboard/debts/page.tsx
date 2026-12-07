@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import type { ApprovalTarget } from "@/lib/approvals";
 import { approvalStatus } from "@/lib/approval-data";
-import { activeDebt, debtPayments, debts, listCreditors, listDebts } from "@/lib/debt-data";
+import { activeDebt, creditorAccount, creditorPayments, debtPayments, debts, listCreditors, listDebts } from "@/lib/debt-data";
 import { debtAmounts, debtOrders, debtStatuses, debtUrl, debtsPath, parseDebtQuery } from "@/lib/debts";
 import { requireFinance } from "@/lib/finance-data";
 import { financeMoney } from "@/lib/finance";
@@ -15,7 +15,7 @@ import { messages } from "@/lib/messages";
 import { isWarehouseId } from "@/lib/warehouse";
 import { employmentToday } from "@/lib/workers";
 import { ApprovalGate } from "../approvals/approval-gate";
-import { DebtDelete, DebtForm, DebtPaymentForm } from "./forms";
+import { DebtDelete, DebtForm, CreditorPaymentForm } from "./forms";
 
 export async function generateMetadata() {
   return { title: messages[await getLocale()].debts };
@@ -32,14 +32,18 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
   const listUrl = debtUrl(query);
   const selection = typeof params.debt === "string" ? params.debt : null;
   const adding = canEdit && selection === "new";
-  const mode = selection?.startsWith("pay-") ? "pay" : selection?.startsWith("edit-") ? "edit"
+  const paying = canEdit && selection === "pay" && Boolean(query.creditor);
+  const mode = selection?.startsWith("edit-") ? "edit"
     : selection?.startsWith("delete-") ? "delete" : "view";
   const id = mode === "view" ? selection : selection?.slice(mode.length + 1);
-  const [entries, debt] = await Promise.all([
-    query.creditor ? listDebts(query, size) : listCreditors(query, size),
+  const [entries, debt, account, accountPayments] = await Promise.all([
+    query.creditor ? listDebts({ ...query, status: undefined }, size) : listCreditors(query, size),
     id && isWarehouseId(id) && (mode === "view" || canEdit) ? debts().findOne({ _id: id, ...(mode === "view" ? {} : activeDebt) }) : null,
+    query.creditor ? creditorAccount(query.creditor) : null,
+    query.creditor ? creditorPayments(query.creditor).limit(size).toArray() : [],
   ]);
-  if (selection && !adding && (!debt || (debt.deletedAt && BigInt(debt.paid.toString()) === BigInt(0)))) redirect(listUrl);
+  if (query.creditor && !account) redirect(debtsPath);
+  if (selection && !adding && !paying && (!debt || (debt.deletedAt && BigInt(debt.paid.toString()) === BigInt(0)))) redirect(listUrl);
   const target: ApprovalTarget | null = debt && !debt.supplyId && canEdit && (mode === "edit" || mode === "delete")
     ? { scope: "debt" as const, id: debt._id, revision: debt.revision, operation: mode }
     : null;
@@ -57,45 +61,58 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
   const detailUrl = debt ? debtUrl(query, debt._id) : listUrl;
   const amount = debt?.amount.toString() ?? "0";
   const paid = debt?.paid.toString() ?? "0";
-  const totals = debtAmounts(BigInt(amount), BigInt(paid));
-  const title = adding ? t.addDebt : mode === "pay" ? t.payDebt : mode === "edit" ? t.editDebt
+  const accountAmount = BigInt(account?.amount.toString() ?? "0");
+  const accountPaid = BigInt(account?.paid.toString() ?? "0");
+  const accountTotals = debtAmounts(accountAmount, accountPaid);
+  const title = adding ? t.addDebt : paying ? t.payCreditor : mode === "edit" ? t.editDebt
     : mode === "delete" ? t.deleteDebt : debt?.purpose ?? t.debts;
 
   return (
     <section aria-labelledby="debts-heading">
       <header className="dashboard-heading workers-heading">
-        <div><h1 id="debts-heading" tabIndex={-1}>{query.creditor ?? t.debts}</h1><p className="intro">{query.creditor ? t.creditorHistory : t.debtsDescription}</p></div>
+        <div><h1 id="debts-heading" tabIndex={-1}>{account?.creditor ?? t.debts}</h1><p className="intro">{query.creditor ? t.creditorHistory : t.debtsDescription}</p></div>
         <div className="finance-toolbar">
           {query.creditor && <Link className="button-link button-secondary" href={debtsPath}>{t.creditors}</Link>}
           {query.creditor && <a href={`${debtsPath}/excel${exportQuery ? `?${exportQuery}` : ""}`} className="button-link button-secondary">
             <Download size={17} aria-hidden="true" />{t.excelExport}
           </a>}
-          {canEdit && <Link id="debt-new" href={debtUrl(query, "new")} scroll={false} className="button-link button-primary">
+          {canEdit && account && <Link id="debt-pay" href={debtUrl(query, "pay")} scroll={false} className="button-link button-primary">
+            <WalletCards size={17} aria-hidden="true" />{t.payCreditor}
+          </Link>}
+          {canEdit && <Link id="debt-new" href={debtUrl(query, "new")} scroll={false} className={`button-link ${account ? "button-secondary" : "button-primary"}`}>
             <Plus size={17} aria-hidden="true" />{t.addDebt}
           </Link>}
         </div>
       </header>
+      {account && <section className="account-panel creditor-balance" aria-labelledby="creditor-balance-heading">
+        <h2 id="creditor-balance-heading">{t.creditorBalance}</h2>
+        <dl className="account-summary debt-details">
+          {[[t.debtAmount, accountAmount], [t.debtPaid, accountPaid], [t.debtOutstanding, accountTotals.outstanding],
+            ...(accountTotals.overpayment > BigInt(0) ? [[t.debtExcess, accountTotals.overpayment] as const] : []),
+          ].map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{money(BigInt(amount))}</dd></div>)}
+        </dl>
+      </section>}
       <form className="debt-search" action={debtsPath}>
         {query.creditor && <input type="hidden" name="creditor" value={query.creditor} />}
         {query.order && <input type="hidden" name="order" value={query.order} />}
-        {query.status && <input type="hidden" name="status" value={query.status} />}
+        {!account && query.status && <input type="hidden" name="status" value={query.status} />}
         <div className="worker-search"><Search size={17} aria-hidden="true" />
           <input name="q" aria-label={t.searchDebts} placeholder={t.searchDebts} defaultValue={query.q} maxLength={80} />
         </div>
         <button className="button-secondary" type="submit">{t.applyFilters}</button>
         {query.q && <Link className="button-link button-secondary" href={debtUrl({ ...query, q: "", page: 1 })}>{t.clearFilters}</Link>}
       </form>
-      <nav className="finance-periods debt-categories" aria-label={t.status}>
+      {!account && <nav className="finance-periods debt-categories" aria-label={t.status}>
         {categories.map((status) => <Link key={status ?? "all"} href={debtUrl({ ...query, status, page: 1 })}
           aria-current={query.status === status ? "true" : undefined}>{status ? t[status] : t.allDebts}</Link>)}
-      </nav>
+      </nav>}
       <TableChoices label={t.sort} options={debtOrders.map((order) => ({
         label: t[order], href: debtUrl({ ...query, order, page: 1 }), active: (query.order ?? "newest") === order,
       }))} />
       {entries.length ? <div className="records-table-wrap" role="region" aria-label={t.debts} tabIndex={0}>
         <table className="records-table debt-table" role="table">
           <thead role="rowgroup"><tr role="row">
-            {[query.creditor ? t.debtPurpose : t.creditor, t.date, t.debtAmount, t.debtPaid, t.debtOutstanding, t.status].map((label) =>
+            {[query.creditor ? t.debtPurpose : t.creditor, t.date, t.debtAmount, ...(account ? [] : [t.debtPaid, t.debtOutstanding, t.status])].map((label) =>
               <th key={label} scope="col" role="columnheader">{label}</th>)}
           </tr></thead>
           <tbody role="rowgroup">
@@ -111,13 +128,13 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
                 </th>
                 <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{date(entry.date)}</td>
                 <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtAmount}</span>{money(initial)}</td>
-                <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtPaid}</span>{money(paymentsTotal)}</td>
+                {!account && <><td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtPaid}</span>{money(paymentsTotal)}</td>
                 <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtOutstanding}</span>{money(outstanding)}
                   {overpayment > BigInt(0) && <small className="field-help finance-entry-rate">{t.debtExcess} {money(overpayment)}</small>}
                 </td>
                 <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span>
                   <span className="worker-status" data-debt-status={status}>{t[status]}</span>
-                </td>
+                </td></>}
               </tr>;
             })}
           </tbody>
@@ -128,16 +145,22 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
         <span>{t.page} {query.page}</span>
         {entries.length > size && <Link href={debtUrl({ ...query, page: query.page + 1 })} className="button-link button-secondary">{t.next}</Link>}
       </nav>}
-      {(adding || debt) && <RouteDialog key={selection} title={title} closeLabel={t.close} closeUrl={listUrl}
-        queryParam="debt" triggerId={`debt-${debt?._id ?? "new"}`} fallbackTriggerId="debts-heading">
+      {accountPayments.length > 0 && <section className="account-panel debt-payments" aria-labelledby="creditor-payments-heading">
+        <h2 id="creditor-payments-heading">{t.creditorPayments}</h2>
+        <ul>{accountPayments.map(payment => <li key={payment._id}>
+          <span>{date(payment.date)} · {t[payment.method]}{payment.paymentComment && <> · {payment.paymentComment}</>}</span>
+          <strong>{money(BigInt(payment.amount.toString()), payment.currency === "USD" ? "USD" : "UZS")}</strong>
+        </li>)}</ul>
+      </section>}
+      {(adding || debt || paying) && <RouteDialog key={selection} title={title} closeLabel={t.close} closeUrl={listUrl}
+        queryParam="debt" triggerId={`debt-${paying ? "pay" : debt?._id ?? "new"}`} fallbackTriggerId="debts-heading">
         {adding && <DebtForm id={randomUUID()} locale={locale} query={query} closeUrl={listUrl} today={today} />}
         {debt && mode === "view" && <>
           {debt.deletedAt && <p className="debt-payment-notice field-help">{t.archivedDebt}</p>}
           <dl className="account-summary debt-details">
             {[[t.creditor, debt.creditor], [t.date, date(debt.date)], [t.debtAmount, money(BigInt(amount))],
               ...(debt.sourceAmount ? [[t.currency, money(BigInt(debt.sourceAmount.toString()), "USD")]] : []),
-              [t.debtPaid, money(BigInt(paid))], [t.debtOutstanding, money(totals.outstanding)],
-              ...(totals.overpayment > BigInt(0) ? [[t.debtExcess, money(totals.overpayment)]] : []), [t.status, t[totals.status]]]
+              ...(BigInt(paid) > BigInt(0) ? [[t.legacyDebtPaid, money(BigInt(paid))]] : [])]
               .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
           {payments.length > 0 && <section className="debt-payments" aria-labelledby="debt-payments-heading">
@@ -147,15 +170,13 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
               <strong>{money(BigInt(payment.amount.toString()), payment.currency === "USD" ? "USD" : "UZS")}</strong>
             </li>)}</ul>
           </section>}
-          {canEdit && !debt.deletedAt && <div className="account-actions">
-            {!debt.supplyId && <><Link className="button-link button-secondary" href={debtUrl(query, `edit-${debt._id}`)} replace scroll={false}>{t.editDebt}</Link>
-            <Link className="button-link button-secondary button-danger" href={debtUrl(query, `delete-${debt._id}`)} replace scroll={false}>{t.deleteDebt}</Link></>}
-            <Link className="button-link button-primary" href={debtUrl(query, `pay-${debt._id}`)} replace scroll={false}>{t.payDebt}</Link>
+          {canEdit && !debt.deletedAt && !debt.supplyId && <div className="account-actions">
+            <Link className="button-link button-secondary" href={debtUrl(query, `edit-${debt._id}`)} replace scroll={false}>{t.editDebt}</Link>
+            <Link className="button-link button-secondary button-danger" href={debtUrl(query, `delete-${debt._id}`)} replace scroll={false}>{t.deleteDebt}</Link>
           </div>}
         </>}
-        {debt && canEdit && mode === "pay" &&
-          <DebtPaymentForm id={debt._id} locale={locale} query={query} closeUrl={detailUrl} today={today}
-            paymentId={randomUUID()} original={amount} paid={paid} />}
+        {paying && account && <CreditorPaymentForm creditor={account.creditor} locale={locale} query={query} closeUrl={listUrl} today={today}
+          paymentId={randomUUID()} original={accountAmount.toString()} paid={accountPaid.toString()} />}
         {debt && target && <ApprovalGate key={`${mode}-${debt.revision}`} status={approval} target={target} locale={locale}>
           {mode === "edit" ? <DebtForm id={debt._id} locale={locale} query={query} closeUrl={detailUrl} today={today}
             debt={{ creditor: debt.creditor, purpose: debt.purpose, date: debt.date, amount: (debt.sourceAmount ?? debt.amount).toString(), usdRate: debt.usdRate, revision: debt.revision }} />

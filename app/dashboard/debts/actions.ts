@@ -7,7 +7,7 @@ import { recordActivity } from "@/lib/activity";
 import { approvedMutation } from "@/lib/approval-data";
 import { approvalsPath } from "@/lib/approvals";
 import { databaseTransaction } from "@/lib/database";
-import { activeDebt, debts } from "@/lib/debt-data";
+import { activeDebt, creditorCollation, debts } from "@/lib/debt-data";
 import { debtUrl, debtsPath, parseDebtQuery } from "@/lib/debts";
 import { financeEntries, financeVisible, requireAccountant } from "@/lib/finance-data";
 import { financePath, parseOperationAmount, parsePaymentComment, paymentMethods } from "@/lib/finance";
@@ -78,43 +78,46 @@ export async function saveDebt(_previous: State, form: FormData): Promise<State>
   complete(form, id, creditor);
 }
 
-export async function payDebt(_previous: State, form: FormData): Promise<State> {
+export async function payCreditor(_previous: State, form: FormData): Promise<State> {
   const actor = await requireAccountant();
-  const id = text(form, "id");
+  const creditor = text(form, "creditor");
   const paymentId = text(form, "paymentId");
   const date = text(form, "date");
   const amount = parseOperationAmount(form);
   const method = paymentMethods.find((value) => value === form.get("method"));
-  if (!isWarehouseId(id) || !isWarehouseId(paymentId) || !isEmploymentDate(date) || !method) return { error: "checkFields" };
+  if (!creditor || creditor.length > 120 || !isWarehouseId(paymentId) || !isEmploymentDate(date) || !method) return { error: "checkFields" };
   if ("error" in amount) return { error: amount.error };
   const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
   if (paymentComment === null) return { error: "checkFields" };
-  const settlementUzs = Decimal128.fromString(amount.uzs.toString());
-  const payment = { _id: paymentId, debtId: id, createdBy: actor._id, date, method,
-    amount: Decimal128.fromString(amount.amount.toString()), settlementUzs, currency: amount.currency, usdRate: amount.usdRate, paymentComment, ...financeVisible };
+  const payment = { _id: paymentId, createdBy: actor._id, date, method,
+    amount: Decimal128.fromString(amount.amount.toString()), settlementUzs: Decimal128.fromString(amount.uzs.toString()),
+    currency: amount.currency, usdRate: amount.usdRate, paymentComment };
+  let accountName = creditor;
   try {
     const error = await databaseTransaction(async (session) => {
-      const debt = await debts().findOne({ _id: id, ...activeDebt }, { session });
-      if (!debt) return "approvalStale" as const;
+      const options = { session, collation: creditorCollation };
+      const debt = await debts().findOne({ creditor, $or: [activeDebt, { paid: { $gt: Decimal128.fromString("0") } }] }, options);
+      const prior = debt ? null : await financeEntries().findOne({ creditorPayment: creditor, ...financeVisible }, options);
+      const name = debt?.creditor ?? prior?.creditorPayment;
+      if (!name) return "approvalStale" as const;
+      accountName = name;
       const now = new Date();
       await financeEntries().insertOne({
-        _id: paymentId, debtId: id, name: debt.purpose, counterparty: debt.creditor,
-        date, method, amount: payment.amount, settlementUzs, currency: amount.currency, usdRate: amount.usdRate, paymentComment, kind: "expense", revision: 0,
-        createdAt: now, updatedAt: now, createdBy: actor._id, updatedBy: actor._id,
+        ...payment, creditorPayment: name, name, counterparty: name, kind: "expense", revision: 0,
+        createdAt: now, updatedAt: now, updatedBy: actor._id,
       }, { session });
-      await debts().updateOne({ _id: id }, { $inc: { paid: settlementUzs, revision: 1 }, $set: { updatedAt: now } }, { session });
-      await recordActivity(actor, { area: "debts", change: "activityDebtPaid", title: debt.purpose, debtId: id }, session);
+      await recordActivity(actor, { area: "debts", change: "activityDebtPaid", title: name, creditor: name }, session);
     });
     if (error) return { error };
   } catch (error) {
     if (error instanceof MongoServerError && error.code === 11000) {
-      if (!await financeEntries().findOne(payment)) return { error: "financeChanged" };
+      if (!await financeEntries().findOne({ ...payment, creditorPayment: creditor, ...financeVisible }, { collation: creditorCollation })) return { error: "financeChanged" };
     } else {
-      console.error("Debt payment failed", error instanceof Error ? error.name : "Unknown error");
+      console.error("Creditor payment failed", error instanceof Error ? error.name : "Unknown error");
       return { error: "saveError" };
     }
   }
-  complete(form, id);
+  complete(form, undefined, accountName);
 }
 
 export async function deleteDebt(_previous: State, form: FormData): Promise<State> {
