@@ -34,7 +34,7 @@ export function InvoiceViewer({ id, revision, number, locale, details, verificat
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={url} alt="" loading="lazy" width={48} height={40} />
         </span>
-        <span>{t.openInvoice}</span>
+        <span>{t.supplyInvoice}</span>
       </button>
       <dialog className="route-dialog invoice-dialog" ref={dialog} aria-labelledby={heading}
         onClose={() => {

@@ -11,7 +11,7 @@ import { approvalStatus } from "@/lib/approval-data";
 import { authCollections } from "@/lib/database";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
-import { formatQuantity } from "@/lib/quantity";
+import { formatQuantity, units } from "@/lib/quantity";
 import { availableWarehousemen, findSupply, requireSupplyAccess, supplyExpenses, visibleSupply } from "@/lib/supply-data";
 import { supplyAmount, supplyMeasurements, supplyMoney, supplyOrders, supplyPath, supplyStatuses } from "@/lib/supply";
 import { getStockUnits } from "@/lib/warehouse-data";
@@ -34,7 +34,10 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const t = messages[locale];
   const canEdit = actor.role === "supplier";
   const canVerify = actor.role === "warehouseman";
-  const selection = canEdit && typeof params.operation === "string" ? params.operation : undefined;
+  const selection = typeof params.operation === "string" ? params.operation : undefined;
+  const adding = canEdit && selection === "new";
+  const managing = canEdit && selection?.startsWith("manage-");
+  const selectedId = managing ? selection?.slice(7) : selection;
   const page = typeof params.page === "string" && /^\d{1,5}$/.test(params.page) ? Math.max(1, Number(params.page)) : 1;
   const order = tableOrder(supplyOrders, params.order);
   const status = tableOrder(supplyStatuses, params.status);
@@ -44,19 +47,19 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const records = supplyExpenses();
   const [entries, selected] = await Promise.all([
     findSupply(actor, order, status).skip((page - 1) * pageSize).limit(pageSize + 1).toArray(),
-    selection && isWarehouseId(selection) ? records.findOne({ _id: selection, ...filter }) : null,
+    selectedId && isWarehouseId(selectedId) ? records.findOne({ _id: selectedId, ...filter }) : null,
   ]);
   const closeUrl = url(page);
-  const requestId = selection === "new" && typeof params.request === "string" ? params.request : undefined;
+  const requestId = adding && typeof params.request === "string" ? params.request : undefined;
   const request = requestId && isWarehouseId(requestId) ? await findRequest(requestId, actor.role) : null;
   if (requestId && (!request || request.supplyId)) redirect(closeUrl);
-  if (selection && selection !== "new" && !selected) redirect(closeUrl);
-  const editTarget = selected ? { scope: "supply" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
+  if (selection && !adding && !selected) redirect(closeUrl);
+  const editTarget = selected && managing ? { scope: "supply" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
   const deleteTarget = editTarget && { ...editTarget, operation: "delete" as const };
   const [editApproval, deleteApproval, warehousemen] = await Promise.all([
     editTarget ? approvalStatus(actor._id, editTarget) : undefined,
     deleteTarget ? approvalStatus(actor._id, deleteTarget) : undefined,
-    selection === "new" || selected ? authCollections().accounts.find(availableWarehousemen(), {
+    adding || managing ? authCollections().accounts.find(availableWarehousemen(), {
       projection: { fullName: 1 },
     }).sort({ fullName: 1, _id: 1 }).toArray() : [],
   ]);
@@ -69,76 +72,108 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const numberLocale = locale === "ru" ? "ru-RU" : "uz-Latn-UZ";
   const dateFormat = new Intl.DateTimeFormat(numberLocale, { dateStyle: "medium", timeZone: "UTC" });
   const canSeeDebt = actor.role !== "warehouseman";
-  const settlements = await supplySettlements(canSeeDebt ? entries.slice(0, pageSize).flatMap(entry => entry.debtId ? [entry.debtId] : []) : []);
-  const labels = [t.supplyNumber, t.date, t.purchaseProduct, ...transportFields.map(key => t[key]),
-    t.quantity, t.supplyTotal, t.supplyFrom, t.supplyRecipient, t.requestNote, t.supplyInvoice, t.status,
-    ...(canSeeDebt ? [t.paymentMethod, t.debtPaid, t.balance] : [])];
+  const visible = entries.slice(0, pageSize);
+  const settlementIds = [...visible, ...(selected ? [selected] : [])].flatMap(entry => entry.debtId ? [entry.debtId] : []);
+  const settlements = await supplySettlements(canSeeDebt ? [...new Set(settlementIds)] : []);
+  function describe(entry: (typeof entries)[number]) {
+    const measurements = supplyMeasurements(entry);
+    const quantities = units.flatMap(unit => {
+      const quantity = measurements[unit];
+      return quantity === undefined ? [] : [`${formatQuantity(quantity, unit, numberLocale)} ${t[unit]}`];
+    });
+    const debt = entry.debtId ? settlements.get(entry.debtId) : undefined;
+    const status = entry.verifiedAt ? "verified" : "unverified";
+    return {
+      quantities, debt, status, statusLabel: entry.debtId ? t.supplyPosted : t[status],
+      date: dateFormat.format(new Date(entry.date)),
+      total: supplyMoney(supplyAmount(entry), numberLocale, entry.currency),
+      paid: debt ? supplyMoney(debt.paid, numberLocale) : "—",
+      balance: debt ? supplyMoney(debt.amount - debt.paid, numberLocale) : "—",
+      methods: debt?.methods.map(method => t[method]).join(", ") || "—",
+    };
+  }
+  function details(entry: (typeof entries)[number], display: ReturnType<typeof describe>) {
+    return [
+      { label: t.date, value: display.date }, { label: t.status, value: display.statusLabel },
+      { label: t.quantity, value: display.quantities.join(" / ") }, { label: t.supplyTotal, value: display.total },
+      { label: t.supplyFrom, value: entry.from }, { label: t.supplyRecipient, value: entry.recipientName },
+      ...transportFields.flatMap(key => {
+        const value = entry.transport?.[key];
+        return value ? [{ label: t[key], value }] : [];
+      }),
+      ...(entry.note ? [{ label: t.requestNote, value: entry.note }] : []),
+      ...(display.debt ? [{ label: t.paymentMethod, value: display.methods }, { label: t.debtPaid, value: display.paid }, { label: t.balance, value: display.balance }] : []),
+    ];
+  }
+  const selectedDisplay = selected && describe(selected);
+  const labels = [t.purchaseProduct, t.supplyParties, t.quantity, t.supplyTotal, t.status, t.supplyActions];
 
   return (
     <section aria-labelledby="supply-heading">
       <header className="dashboard-heading workers-heading">
-        <div><h1 id="supply-heading">{t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
+        <div><h1 id="supply-heading" tabIndex={-1}>{t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
         <div className="finance-toolbar"><ExcelLink href={tableUrl(`${supplyPath}/excel`, context)} label={t.excelExport} />
         {canEdit && <Link id="supply-new" href={url(page, "new")} scroll={false} className="button-link button-primary">
           <Plus size={17} aria-hidden="true" /> {t.supplyAdd}
         </Link>}
         </div>
       </header>
-      <TableChoices label={t.sort} options={supplyOrders.map((value) => ({
-        label: t[value], href: tableUrl(supplyPath, { ...context, order: value }), active: (order ?? "newest") === value,
-      }))} />
-      <TableChoices label={t.status} options={[undefined, ...supplyStatuses].map((value) => ({
-        label: value ? t[value] : t.allSuppliesStatus, href: tableUrl(supplyPath, { ...context, status: value }), active: status === value,
-      }))} />
+      <div className="supply-filters">
+        <TableChoices label={t.sort} options={supplyOrders.map((value) => ({
+          label: t[value], href: tableUrl(supplyPath, { ...context, order: value }), active: (order ?? "newest") === value,
+        }))} />
+        <TableChoices label={t.status} options={[undefined, ...supplyStatuses].map((value) => ({
+          label: value ? t[value] : t.allSuppliesStatus, href: tableUrl(supplyPath, { ...context, status: value }), active: status === value,
+        }))} />
+      </div>
       {entries.length ? (
         <div className="records-table-wrap" role="region" aria-label={t.supply} tabIndex={0}>
           <table className="records-table supply-table" role="table">
             <thead role="rowgroup"><tr role="row">{labels.map((label) => <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
-            <tbody role="rowgroup">{entries.slice(0, pageSize).map((entry) => {
-              const status = entry.verifiedAt ? "verified" : "unverified";
-              const values = [
-                dateFormat.format(new Date(entry.date)), entry.product, ...transportFields.map(key => entry.transport?.[key] ?? "—"),
-                Object.entries(supplyMeasurements(entry)).map(([unit, quantity]) =>
-                  `${formatQuantity(quantity, unit as typeof entry.unit, numberLocale)} ${t[unit as typeof entry.unit]}`).join(" / "),
-                supplyMoney(supplyAmount(entry), numberLocale, entry.currency),
-                entry.from, entry.recipientName, entry.note ?? "—",
-              ];
-              const debt = entry.debtId ? settlements.get(entry.debtId) : undefined;
-              const remaining = debt ? debt.amount - debt.paid : BigInt(0);
+            <tbody role="rowgroup">{visible.map(entry => {
+              const display = describe(entry);
+              const payUrl = actor.role === "accountant" && entry.debtId && display.debt && display.debt.amount > display.debt.paid
+                ? debtUrl(undefined, `pay-${entry.debtId}`) : null;
               const verification = canVerify && !entry.verifiedAt
                 ? <SupplyVerify id={entry._id} revision={entry.revision} page={page} locale={locale} unit={entry.unit}
                     quantity={entry.quantity} stockUnit={stockUnits?.get(productName(entry.product)?.nameKey ?? "")} />
                 : undefined;
               return (
                 <tr key={entry._id} role="row">
-                  <th scope="row" role="rowheader">{canEdit ? (
-                    <Link id={`supply-${entry._id}`} href={url(page, entry._id)} scroll={false} className="worker-name-link">
-                      <span className="worker-name">#{entry.number}</span><ChevronRight size={15} aria-hidden="true" />
+                  <th scope="row" role="rowheader" className="supply-item">
+                    <Link id={`supply-${entry._id}`} href={url(page, entry._id)} scroll={false} className="worker-name-link" aria-describedby={`supply-meta-${entry._id}`}>
+                      <span>{entry.product}</span><ChevronRight size={16} aria-hidden="true" />
                     </Link>
-                  ) : `#${entry.number}`}</th>
-                  {values.map((value, index) => <td key={index} role="cell">
-                    <span className="record-mobile-label" aria-hidden="true">{labels[index + 1]}</span>{value}
-                  </td>)}
-                  <td role="cell">
-                    <span className="record-mobile-label" aria-hidden="true">{t.supplyInvoice}</span>
-                    {entry.invoice ? <InvoiceViewer key={entry.revision} id={entry._id} revision={entry.revision} number={entry.number} locale={locale}
-                      details={values.map((value, index) => ({ label: labels[index + 1], value }))} verification={verification} />
-                      : <span className="field-help">—</span>}
+                    <div className="supply-meta" id={`supply-meta-${entry._id}`}><span>#{entry.number}</span><time dateTime={entry.date}>{display.date}</time></div>
+                  </th>
+                  <td role="cell" className="supply-parties">
+                    <span className="record-mobile-label" aria-hidden="true">{t.supplyParties}</span>
+                    <dl><div><dt>{t.supplyFrom}</dt><dd>{entry.from}</dd></div>
+                      <div><dt>{t.supplyRecipient}</dt><dd>{entry.recipientName}</dd></div></dl>
                   </td>
-                  <td role="cell">
+                  <td role="cell" className="supply-quantity">
+                    <span className="record-mobile-label" aria-hidden="true">{t.quantity}</span>
+                    <div>{display.quantities.map(value => <span key={value}>{value}</span>)}</div>
+                  </td>
+                  <td role="cell" className="supply-amount">
+                    <span className="record-mobile-label" aria-hidden="true">{t.supplyTotal}</span>
+                    <strong>{display.total}</strong>
+                    {display.debt && <small>{t.balance} <b>{display.balance}</b></small>}
+                  </td>
+                  <td role="cell" className="supply-status">
                     <span className="record-mobile-label" aria-hidden="true">{t.status}</span>
-                    <span className="worker-status" data-status={status}>{entry.debtId ? t.supplyPosted : t[status]}</span>
-                    {!entry.invoice && verification}
+                    <span className="worker-status" data-status={display.status}>{display.statusLabel}</span>
                   </td>
-                  {canSeeDebt && <>
-                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>
-                      {debt?.methods.map(method => t[method]).join(", ") || "—"}</td>
-                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtPaid}</span>{debt ? supplyMoney(debt.paid, numberLocale) : "—"}</td>
-                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.balance}</span>{debt ? supplyMoney(remaining, numberLocale) : "—"}
-                      {actor.role === "accountant" && entry.debtId && remaining > BigInt(0) &&
-                        <Link className="finance-entry-rate text-link" href={debtUrl(undefined, `pay-${entry.debtId}`)}>{t.payDebt}</Link>}
-                    </td>
-                  </>}
+                  <td role="cell" className="supply-row-actions">
+                    <div>
+                      {entry.invoice && <InvoiceViewer key={entry.revision} id={entry._id} revision={entry.revision} number={entry.number} locale={locale}
+                        details={details(entry, display)} verification={verification} />}
+                      {payUrl && <Link className="button-link button-secondary supply-pay" href={payUrl}>{t.payDebt}</Link>}
+                      {!entry.invoice && verification}
+                      {!entry.invoice && !verification && !payUrl &&
+                        <span className="field-help">—</span>}
+                    </div>
+                  </td>
                 </tr>
               );
             })}</tbody>
@@ -150,9 +185,9 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
         <span>{t.page} {page}</span>
         {entries.length > pageSize && <Link href={url(page + 1)} className="button-link button-secondary">{t.next}</Link>}
       </nav>}
-      {selection && (
-        <RouteDialog key={selection} title={selected ? t.supplyEdit : t.supplyAdd} closeLabel={t.close} closeUrl={closeUrl}
-          queryParam="operation" triggerId={`supply-${selection}`} fallbackTriggerId="supply-new">
+      {(selected || adding) && (
+        <RouteDialog key={selection} title={selected ? (managing ? t.supplyEdit : selected.product) : t.supplyAdd} closeLabel={t.close} closeUrl={closeUrl}
+          queryParam="operation" triggerId={`supply-${selected?._id ?? "new"}`} fallbackTriggerId="supply-heading">
           {selected && editTarget && deleteTarget ? <>
             <ApprovalGate key={`edit-${selected.revision}`} status={editApproval} target={editTarget} locale={locale}>
               <SupplyForm id={selected._id} entry={{
@@ -166,6 +201,14 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
             <ApprovalGate key={`delete-${selected.revision}`} status={deleteApproval} target={deleteTarget} locale={locale}>
               <SupplyDelete id={selected._id} revision={selected.revision} page={page} locale={locale} />
             </ApprovalGate>
+          </> : selected && selectedDisplay ? <>
+            <p className="supply-detail-number">#{selected.number}</p>
+            <dl className="supply-detail-list">
+              {details(selected, selectedDisplay).map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+            </dl>
+            {canEdit && <div className="account-actions">
+              <Link href={url(page, `manage-${selected._id}`)} replace scroll={false} className="button-link button-secondary">{t.supplyManage}</Link>
+            </div>}
           </> : <SupplyForm id={randomUUID()} request={request ?? undefined} locale={locale} today={employmentToday()} page={page} recipients={recipients} />}
         </RouteDialog>
       )}
