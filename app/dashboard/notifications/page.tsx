@@ -3,7 +3,7 @@ import { Bell } from "lucide-react";
 import { pendingRequest, warehouseRequests } from "@/lib/request-data";
 import { requestsUrl } from "@/lib/warehouse-requests";
 import { activity } from "@/lib/activity";
-import { debtUrl } from "@/lib/debts";
+import { creditorUrl, debtUrl } from "@/lib/debts";
 import { financeMoney, financePath } from "@/lib/finance";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
@@ -80,7 +80,7 @@ export default async function Notifications({ searchParams }: PageProps<"/dashbo
           </div>
           <div className="activity-event-meta">
             <time dateTime={event.createdAt.toISOString()} className="field-help">{date.format(event.createdAt)}</time>
-            <Link className="text-link" href={event.area === "finance" ? financePath : event.area === "debts" ? debtUrl(undefined, event.debtId) : event.productId ? productUrl(event.productId, event.change === "activityMinimumRequired" ? "minimum" : undefined) : warehousePath}>
+            <Link className="text-link" href={event.area === "finance" ? financePath : event.area === "debts" ? event.creditor ? creditorUrl(event.creditor) : debtUrl(undefined, event.debtId) : event.productId ? productUrl(event.productId, event.change === "activityMinimumRequired" ? "minimum" : undefined) : warehousePath}>
               {event.change === "activityMinimumRequired" ? t.setMinimum : t[event.area]}
             </Link>
           </div>

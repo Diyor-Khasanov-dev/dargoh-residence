@@ -1061,6 +1061,7 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
   background: var(--surface);
   color: var(--ink);
 }
+.creditor-balance { margin-block-end: 1rem; }
 .debt-search { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
 .debt-search .worker-search { flex: 1 1 13rem; min-width: 0; }
 .debt-categories { display: flex; width: fit-content; max-width: 100%; }
@@ -1068,7 +1069,7 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
 .worker-status[data-debt-status="debtSettled"] { background: #e5f4eb; color: #185636; }
 .worker-status[data-debt-status="debtPartial"], .worker-status[data-debt-status="debtOverpaid"] { background: var(--gold-soft); color: var(--gold-ink); }
 .debt-payments, .debt-payment-notice { padding: .8rem 1.1rem; border-top: 1px solid var(--line-soft); }
-.debt-payments h3 { font-weight: 800; margin-bottom: .35rem; }
+.debt-payments :is(h2, h3) { font-weight: 800; margin-bottom: .35rem; }
 .debt-payments li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding: .45rem 0; }
 .debt-payments li + li { border-top: 1px solid var(--line-soft); }
 .debt-payment-notice [role="status"] { margin-top: .4rem; }

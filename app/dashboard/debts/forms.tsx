@@ -6,13 +6,13 @@ import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
 import { debtAmounts, type DebtQuery } from "@/lib/debts";
 import { financeMoney } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
-import { deleteDebt, payDebt, saveDebt } from "./actions";
+import { deleteDebt, payCreditor, saveDebt } from "./actions";
 
 type Shared = { id: string; query: DebtQuery; locale: Locale; closeUrl: string };
 
-function Fields({ id, query, revision }: { id: string; query: DebtQuery; revision?: number }) {
+function Fields({ id, query, revision }: { id?: string; query: DebtQuery; revision?: number }) {
   return <>
-    <input type="hidden" name="id" value={id} />
+    {id && <input type="hidden" name="id" value={id} />}
     <input type="hidden" name="page" value={query.page} />
     <input type="hidden" name="status" value={query.status ?? ""} />
     <input type="hidden" name="order" value={query.order ?? ""} />
@@ -54,11 +54,11 @@ export function DebtForm({ id, query, locale, closeUrl, today, debt }: Shared & 
   );
 }
 
-export function DebtPaymentForm({ id, query, locale, closeUrl, paymentId, today, original, paid }: Shared & {
+export function CreditorPaymentForm({ creditor, query, locale, closeUrl, paymentId, today, original, paid }: Omit<Shared, "id"> & { creditor: string;
   paymentId: string; today: string; original: string; paid: string;
 }) {
   const t = messages[locale];
-  const [state, action, pending] = useActionState(payDebt, {});
+  const [state, action, pending] = useActionState(payCreditor, {});
   const [transactionId] = useState(paymentId);
   const [date, setDate] = useState(today);
   const [parsed, setParsed] = useState<bigint | null>(null);
@@ -75,7 +75,9 @@ export function DebtPaymentForm({ id, query, locale, closeUrl, paymentId, today,
 
   return (
     <form action={action} onSubmit={submit} className="account-panel worker-form" aria-busy={pending}>
-      <Fields id={id} query={query} />
+      <Fields query={query} />
+      <input type="hidden" name="creditor" value={creditor} />
+      <div className="setting-row"><span>{t.creditor}</span><strong>{creditor}</strong></div>
       <input type="hidden" name="paymentId" value={transactionId} />
       <div className="setting-row"><label htmlFor="payment-date">{t.date}</label>
         <input id="payment-date" name="date" type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
@@ -91,7 +93,7 @@ export function DebtPaymentForm({ id, query, locale, closeUrl, paymentId, today,
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
-        <button type="submit" className="button-primary" disabled={pending || !method}>{pending ? t.saving : t.payDebt}</button>
+        <button type="submit" className="button-primary" disabled={pending || !method}>{pending ? t.saving : t.payCreditor}</button>
       </div>
     </form>
   );

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { decideApproval, requestApproval } from "@/app/dashboard/approvals/actions";
-import { deleteDebt, payDebt, saveDebt } from "@/app/dashboard/debts/actions";
+import { deleteDebt, payCreditor, saveDebt } from "@/app/dashboard/debts/actions";
 import { deleteEntry, saveEntry } from "@/app/dashboard/finance/actions";
 import { importWorkbook } from "@/app/dashboard/finance/excel-action";
 import { manageFuturePayment, saveFuturePayment } from "@/app/dashboard/future-payments/actions";
@@ -55,8 +55,8 @@ export const writes: readonly Endpoint[] = [
   write("finance/import", accountants, "Import an Excel workbook atomically. Duplicate workbooks are rejected. Limit 512 KiB and 1,000 rows.",
     "multipart/form-data: workbook=@finance.xlsx", f => importWorkbook({}, f), "workbook"),
   write("debts/save", accountants, "Create a debt in UZS or USD. Use usdRate with USD; the debt groups under the existing creditor name. Include revision to edit with approval.", JSON.stringify({ id, creditor: "Supplier", purpose: "Materials", amount: money.amount, date: money.date }), f => saveDebt({}, f)),
-  write("debts/pay", accountants, "Post a payment as a finance expense. Use a new paymentId for each payment and reuse it on retry. Excess remains visible as overpayment. Supports currency, usdRate and paymentComment for method other.",
-    JSON.stringify({ id, paymentId: "22222222-2222-4222-8222-222222222222", ...money }), f => payDebt({}, f)),
+  write("debts/pay", accountants, "Post a creditor-level payment as a finance expense. Send creditor instead of a debt id. Use a new paymentId for each payment and reuse it on retry. Excess remains visible as overpayment. Supports currency, usdRate and paymentComment for method other.",
+    JSON.stringify({ creditor: "Supplier", paymentId: "22222222-2222-4222-8222-222222222222", ...money }), f => payCreditor({}, f)),
   write("debts/delete", accountants, "Archive a debt with approval. Posted payments remain in Finance.", reference, f => deleteDebt({}, f)),
   write("future-payments/save", accountants, "Schedule a payment in UZS or USD. Use usdRate with USD and paymentComment with method other. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
     JSON.stringify({ id, purpose: "Rent", payee: "Landlord", category: "Rent", dueDate: "2026-12-10", amount: money.amount, method: "transfer" }), f => saveFuturePayment(paymentQuery, {}, f)),

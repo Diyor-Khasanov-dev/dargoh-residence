@@ -27,6 +27,10 @@ export function debtUrl(query?: DebtQuery, selection?: string) {
   return params.size ? `${debtsPath}?${params}` : debtsPath;
 }
 
+export function creditorUrl(creditor: string, selection?: string) {
+  return debtUrl({ creditor, page: 1, q: "" }, selection);
+}
+
 export function debtAmounts(amount: bigint, paid: bigint) {
   const delta = amount - paid;
   const zero = BigInt(0);

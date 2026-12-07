@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     ...transportFields.map(key => ({ header: t[key], width: 22 })),
     ...measures.flatMap(unit => [t[unit], `${t[unit]} · USD`, `${t[unit]} · UZS`].map(header => ({ header, width: 18 }))),
     { header: `${t.supplyTotal} (UZS)`, width: 22 }, { header: `${t.supplyTotal} (USD)`, width: 22 },
-    ...(showDebt ? [t.paymentMethod, `${t.debtPaid} (UZS)`, `${t.balance} (UZS)`].map(header => ({ header, width: 22 })) : []),
+    ...(showDebt ? [t.paymentMethod, `${t.legacyDebtPaid} (UZS)`, `${t.legacyDebtBalance} (UZS)`].map(header => ({ header, width: 22 })) : []),
     ...[t.requestNote, t.supplyFrom, t.supplyRecipient, t.supplyInvoice, t.status].map(header => ({ header, width: 24 })),
   ], rows(), { groups: [{ start: 7, end: 21, label: t.quantity }] });
 }

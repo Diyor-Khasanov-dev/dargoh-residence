@@ -15,7 +15,7 @@ import { GET as workerExport } from "@/app/dashboard/workers/excel/route";
 import { activity } from "../activity";
 import { approvals } from "../approval-data";
 import { authCollections } from "../database";
-import { activeDebt, findDebtPayments, debts, findDebts, listCreditors, type DebtRecord } from "../debt-data";
+import { activeDebt, creditorAccount, creditorPayments, findDebtPayments, debts, findDebts, listCreditors, type DebtRecord } from "../debt-data";
 import { debtAmounts, parseDebtQuery } from "../debts";
 import { financePeriodBounds, parseFinanceQuery, toUzsMinorUnits } from "../finance";
 import { financeTotals, findFinance, getLegacyUsdRate, listFinanceLedger } from "../finance-data";
@@ -107,6 +107,16 @@ export const reads: readonly Endpoint[] = [
       const rows = await listCreditors({ ...parseDebtQuery(query), page }, pageSize);
       return pageOf(rows.map(row => ({ ...row, ...debtAmounts(BigInt(row.amount.toString()), BigInt(row.paid.toString())) })), page);
     }),
+  read("debts/creditor-payments", financeRoles, "Read a creditor’s account balance and paginated creditor-level payments. Use debts?creditor=NAME for product and purpose history.",
+    async ({ query }) => {
+      const { creditor } = parseDebtQuery(query);
+      if (!creditor) throw new ApiError(400, "checkFields");
+      const account = nonNull(await creditorAccount(creditor));
+      const page = pageNumber(query);
+      const amount = BigInt(account.amount.toString()), paid = BigInt(account.paid.toString());
+      return { ...account, amount, paid, ...debtAmounts(amount, paid),
+        payments: pageOf(await cursorPage(creditorPayments(creditor), page), page) };
+    }, "?creditor=Supplier&page=1"),
   read("debts", financeRoles, "Get debts, paid amounts, balance and overpayments. Filter by creditor, q, status or order. Pass id for one debt and its paginated payments.",
     async ({ query }) => {
       if (query.id) {
@@ -226,7 +236,7 @@ export const reads: readonly Endpoint[] = [
       if (query.template === "1") requireRole(account.role, accountants);
       return financeExport(request);
     }, "?method=transfer&sort=newest"),
-  read("debts/export", financeRoles, "Download one creditor’s filtered history. The creditor query parameter is required.", ({ request, query }) => {
+  read("debts/export", financeRoles, "Download one creditor’s filtered debt records, creditor payments and whole-account totals. The creditor query parameter is required.", ({ request, query }) => {
       if (!parseDebtQuery(query).creditor) throw new ApiError(400, "checkFields");
       return debtExport(request);
     }, "?creditor=Supplier&status=debtUnpaid"),

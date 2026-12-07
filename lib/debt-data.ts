@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Decimal128, Filter, Sort } from "mongodb";
+import { Decimal128, type Filter, type Sort } from "mongodb";
 import { getDatabase } from "./database";
 import { financeEntries, financeVisible } from "./finance-data";
 import { paymentMethods, type PaymentMethod } from "./finance";
@@ -29,7 +29,7 @@ export function debts() {
   return getDatabase().collection<DebtRecord>("debts");
 }
 
-const creditorCollation = { locale: "en", strength: 2 };
+export const creditorCollation = { locale: "en", strength: 2 };
 
 const categoryFilters: Record<DebtStatus, Filter<DebtRecord>> = {
   debtUnpaid: { $expr: { $eq: ["$paid", 0] } },
@@ -57,20 +57,60 @@ export function findDebts(query: DebtQuery) {
   return debts().find(debtFilter(query), { collation: creditorCollation }).sort(debtOrder(query));
 }
 
-export function listCreditors(query: DebtQuery, size: number) {
+const zero = Decimal128.fromString("0");
+type CreditorAccount = Pick<DebtRecord, "creditor" | "date" | "amount" | "paid"> & { _id: string };
+
+function creditorAccounts(query: DebtQuery) {
   const regex = query.q ? new RegExp(query.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
-  return debts().aggregate<Pick<DebtRecord, "creditor" | "date" | "amount" | "paid"> & { _id: string }>([
-    { $match: activeDebt },
+  const creditor = query.creditor ? { creditor: query.creditor } : {};
+  return debts().aggregate<CreditorAccount>([
+    { $match: { ...creditor, $or: [activeDebt, { paid: { $gt: 0 } }] } },
+    { $project: {
+      creditor: 1, date: 1, paid: 1,
+      amount: { $cond: [{ $eq: [{ $type: "$deletedAt" }, "missing"] }, "$amount", zero] },
+      ...(regex ? { matches: { $or: ["$creditor", "$purpose"].map(input => ({ $regexMatch: { input, regex } })) } } : {}),
+    } },
+    { $unionWith: { coll: "finance_entries", pipeline: [
+      { $match: { ...financeVisible, creditorPayment: query.creditor ?? { $exists: true } } },
+      { $project: { creditor: "$creditorPayment", date: 1, paid: "$settlementUzs", amount: { $literal: zero },
+        ...(regex ? { matches: { $regexMatch: { input: "$creditorPayment", regex } } } : {}),
+      } },
+    ] } },
     { $sort: { date: -1, _id: -1 } },
     { $group: { _id: "$creditor", creditor: { $first: "$creditor" }, date: { $first: "$date" },
       amount: { $sum: "$amount" }, paid: { $sum: "$paid" },
-      ...(regex ? { matches: { $max: { $or: ["$creditor", "$purpose"].map(input => ({ $regexMatch: { input, regex } })) } } } : {}),
+      ...(regex ? { matches: { $max: "$matches" } } : {}),
     } },
     ...(regex ? [{ $match: { matches: true } }] : []),
     ...(query.status ? [{ $match: categoryFilters[query.status] }] : []),
-    { $sort: debtOrder(query) },
-    { $skip: (query.page - 1) * size }, { $limit: size + 1 }, { $unset: "matches" },
-  ], { collation: creditorCollation, allowDiskUse: true }).toArray();
+    { $unset: "matches" },
+  ], { collation: creditorCollation, allowDiskUse: true });
+}
+
+export function listCreditors(query: DebtQuery, size: number) {
+  return creditorAccounts(query).sort(debtOrder(query)).skip((query.page - 1) * size).limit(size + 1).toArray();
+}
+
+export function creditorAccount(creditor: string) {
+  return creditorAccounts({ creditor, page: 1, q: "" }).next();
+}
+
+export function creditorPayments(creditor: string) {
+  return financeEntries().find({ creditorPayment: creditor, ...financeVisible },
+    { collation: creditorCollation, projection: { amount: 1, date: 1, method: 1, currency: 1, usdRate: 1, paymentComment: 1, settlementUzs: 1 } })
+    .sort({ date: -1, _id: -1 });
+}
+
+export async function creditorPaymentTotals(creditor: string) {
+  const groups = await financeEntries().aggregate<{ _id: PaymentMethod; amount: Decimal128 }>([
+    { $match: { ...financeVisible, method: { $in: [...paymentMethods] }, $or: [{ creditorPayment: creditor }, { debtId: { $exists: true } }] } },
+    { $lookup: { from: "debts", localField: "debtId", foreignField: "_id", as: "linked", pipeline: [
+      { $match: { creditor } }, { $project: { _id: 1 } },
+    ] } },
+    { $match: { $or: [{ creditorPayment: creditor }, { "linked.0": { $exists: true } }] } },
+    { $group: { _id: "$method", amount: { $sum: { $ifNull: ["$settlementUzs", "$amount"] } } } },
+  ], { collation: creditorCollation }).toArray();
+  return paymentMethods.map(method => BigInt(groups.find(group => group._id === method)?.amount.toString() ?? "0"));
 }
 
 export function creditorHistory(query: DebtQuery) {

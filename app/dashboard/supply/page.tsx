@@ -15,7 +15,7 @@ import { formatQuantity, units } from "@/lib/quantity";
 import { availableWarehousemen, findSupply, requireSupplyAccess, supplyExpenses, visibleSupply } from "@/lib/supply-data";
 import { supplyAmount, supplyMeasurements, supplyMoney, supplyOrders, supplyPath, supplyStatuses } from "@/lib/supply";
 import { getStockUnits } from "@/lib/warehouse-data";
-import { debtUrl } from "@/lib/debts";
+import { creditorUrl } from "@/lib/debts";
 import { supplySettlements } from "@/lib/supply-settlements";
 import { isWarehouseId, productName, transportFields } from "@/lib/warehouse";
 import { employmentToday } from "@/lib/workers";
@@ -102,7 +102,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
         return value ? [{ label: t[key], value }] : [];
       }),
       ...(entry.note ? [{ label: t.requestNote, value: entry.note }] : []),
-      ...(display.debt ? [{ label: t.paymentMethod, value: display.methods }, { label: t.debtPaid, value: display.paid }, { label: t.balance, value: display.balance }] : []),
+      ...(display.debt ? [{ label: t.paymentMethod, value: display.methods }, { label: t.legacyDebtPaid, value: display.paid }, { label: t.legacyDebtBalance, value: display.balance }] : []),
     ];
   }
   const selectedDisplay = selected && describe(selected);
@@ -132,8 +132,8 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
             <thead role="rowgroup"><tr role="row">{labels.map((label) => <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
             <tbody role="rowgroup">{visible.map(entry => {
               const display = describe(entry);
-              const payUrl = actor.role === "accountant" && entry.debtId && display.debt && display.debt.amount > display.debt.paid
-                ? debtUrl(undefined, `pay-${entry.debtId}`) : null;
+              const accountUrl = (actor.role === "accountant" || actor.role === "director") && display.debt
+                ? creditorUrl(entry.from) : null;
               const verification = canVerify && !entry.verifiedAt
                 ? <SupplyVerify id={entry._id} revision={entry.revision} page={page} locale={locale} unit={entry.unit}
                     quantity={entry.quantity} stockUnit={stockUnits?.get(productName(entry.product)?.nameKey ?? "")} />
@@ -158,7 +158,6 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
                   <td role="cell" className="supply-amount">
                     <span className="record-mobile-label" aria-hidden="true">{t.supplyTotal}</span>
                     <strong>{display.total}</strong>
-                    {display.debt && <small>{t.balance} <b>{display.balance}</b></small>}
                   </td>
                   <td role="cell" className="supply-status">
                     <span className="record-mobile-label" aria-hidden="true">{t.status}</span>
@@ -168,9 +167,9 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
                     <div>
                       {entry.invoice && <InvoiceViewer key={entry.revision} id={entry._id} revision={entry.revision} number={entry.number} locale={locale}
                         details={details(entry, display)} verification={verification} />}
-                      {payUrl && <Link className="button-link button-secondary supply-pay" href={payUrl}>{t.payDebt}</Link>}
+                      {accountUrl && <Link className="button-link button-secondary supply-pay" href={accountUrl}>{t.creditorBalance}</Link>}
                       {!entry.invoice && verification}
-                      {!entry.invoice && !verification && !payUrl &&
+                      {!entry.invoice && !verification && !accountUrl &&
                         <span className="field-help">—</span>}
                     </div>
                   </td>
