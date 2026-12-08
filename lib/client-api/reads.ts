@@ -236,8 +236,9 @@ export const reads: readonly Endpoint[] = [
       if (query.template === "1") requireRole(account.role, accountants);
       return financeExport(request);
     }, "?method=transfer&sort=newest"),
-  read("debts/export", financeRoles, "Download one creditor’s filtered debt records, creditor payments and whole-account totals. The creditor query parameter is required.", ({ request, query }) => {
-      if (!parseDebtQuery(query).creditor) throw new ApiError(400, "checkFields");
+  read("debts/export", financeRoles, "Download one creditor’s filtered debt records, creditor payments and whole-account totals. The creditor parameter is required for a statement. template=1 is accountant-only.", ({ request, query, account }) => {
+      if (query.template === "1") requireRole(account.role, accountants);
+      else if (!parseDebtQuery(query).creditor) throw new ApiError(400, "checkFields");
       return debtExport(request);
     }, "?creditor=Supplier&status=debtUnpaid"),
   read("future-payments/export", financeRoles, "Download matching payment plans. Filters match the plans list.", ({ request }) => paymentExport(request), "?status=paymentPlanned"),
@@ -249,6 +250,9 @@ export const reads: readonly Endpoint[] = [
       return movementExport(request, { params: Promise.resolve({ id }) });
     }, "?id=<product-uuid>&kind=receipt"),
   read("requests/export", staff, "Download warehouse requests.", ({ request }) => requestExport(request), "?order=newest"),
-  read("supply/export", staff, "Download visible supplies with status and order filters.", ({ request }) => depositExport(request), "?status=verified"),
+  read("supply/export", staff, "Download visible supplies with status and order filters. template=1 is supplier-only.", ({ request, account, query }) => {
+    if (query.template === "1") requireRole(account.role, suppliers);
+    return depositExport(request);
+  }, "?status=verified"),
   read("workers/export", directors, "Download matching workers.", ({ request }) => workerExport(request), "?status=active"),
 ];

@@ -8,7 +8,7 @@ import { completeMutation } from "@/lib/mutation-result";
 import { parseQuantity, stockQuantity, units } from "@/lib/quantity";
 import type { MessageKey } from "@/lib/messages";
 import { ensureProductIndex, requireWarehouseman, warehouseProducts } from "@/lib/warehouse-data";
-import { appendStock, stockTransaction } from "@/lib/stock-write";
+import { appendStock, ensureRegistrationSequence, stockTransaction } from "@/lib/stock-write";
 import { factoryUrl, inventoryQuantity, isWarehouseId, movementKinds, movementTransport, productName, productUrl, scopedProductKey, stockDestination, transportFields, warehousePath } from "@/lib/warehouse";
 import { requireDirector } from "@/lib/worker-data";
 import { employmentToday } from "@/lib/workers";
@@ -131,7 +131,7 @@ export async function createMovement(_previous: State, form: FormData): Promise<
   if ((factoryId && !isWarehouseId(factoryId)) || !isWarehouseId(movementId) || !name || !kind || !unit || quantity === null) return { error: "checkFields" };
 
   const destination = kind === "issue" ? stockDestination(form) : null;
-  const transport = movementTransport(form);
+  const transport = movementTransport(form, false);
   if (!transport || (kind === "issue" && !destination)) return { error: "checkFields" };
 
   const movement = {
@@ -140,8 +140,9 @@ export async function createMovement(_previous: State, form: FormData): Promise<
   let productId: string | undefined;
 
   try {
+    await ensureRegistrationSequence();
     const result = await stockTransaction(async (dbSession) => {
-      const result = await appendStock(name, unit, movement, dbSession, text(form, "factor"), text(form, "conversionUnit"), factoryId || undefined);
+      const result = await appendStock(name, unit, movement, dbSession, text(form, "factor"), text(form, "conversionUnit"), factoryId || undefined, true);
       if ("error" in result) return result;
       if (result.added) await recordActivity(account, {
         area: "warehouse", change: result.created ? "activityMinimumRequired" : "activityCreated", title: result.name, productId: result.productId,
@@ -184,13 +185,14 @@ export async function changeMovement(_previous: State, form: FormData): Promise<
       const unit = units.find((value) => value === form.get("unit"));
       const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
       const destination = kind === "issue" ? stockDestination(form) : null;
-      const transport = movementTransport(form);
+      const transport = movementTransport(form, false);
       if (!transport || !kind || !unit || quantity === null || (kind === "issue" && !destination)) return { error: "checkFields" };
       const normalized = stockQuantity(quantity, unit, stockUnit, text(form, "factor"), text(form, "conversionUnit"));
       if ("error" in normalized) return { error: normalized.error };
       const { id, day, createdAt, createdBy, transport: previousTransport } = entries[position];
       const updatedTransport = { ...previousTransport };
       for (const key of transportFields) {
+        if (key === "registrationNumber") continue;
         if (transport[key]) updatedTransport[key] = transport[key];
         else if (form.has(key)) delete updatedTransport[key];
       }

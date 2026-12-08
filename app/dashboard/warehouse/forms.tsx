@@ -140,7 +140,11 @@ export function MovementForm({ locale, id, closeUrl, product, movement, page, su
         <ConversionField locale={locale} unit={unit} stockUnit={stockUnit} quantity={parseQuantity(quantity, unit)}
           onQuantityChange={setQuantity} initial={movement?.entered?.unit === unit ? movement.entered.factor : undefined} />
       </div>}
-      {transportFields.map(key => <div key={key} className="setting-row">
+      <div className="setting-row">
+        <span className="worker-label">{t.registrationNumber}</span>
+        <span className="field-help">{movement ? movement.transport?.registrationNumber ?? "—" : t.registrationAutomatic}</span>
+      </div>
+      {transportFields.filter(key => key !== "registrationNumber").map(key => <div key={key} className="setting-row">
         <label htmlFor={`movement-${key}`}>{t[key]}</label>
         <input id={`movement-${key}`} name={key} maxLength={transportFieldMaxLength[key]} defaultValue={movement?.transport?.[key]} />
       </div>)}

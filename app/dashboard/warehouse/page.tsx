@@ -77,7 +77,7 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
       {!factory && !view && <>
         <section className="finance-summary" aria-labelledby="factories-heading">
           <h2 id="factories-heading">{t.factories}</h2>
-          {factories.length > 0 ? <div className="stock-metrics">
+          {factories.length > 0 ? <div className={canEdit ? "stock-metrics seller-grid" : "stock-metrics"}>
             {factories.map(item => <Link key={item._id} href={factoryUrl(item._id)} className="finance-card stock-metric">
               <span className="finance-card-heading"><Factory size={19} aria-hidden="true" />{item.name}<ChevronRight size={17} aria-hidden="true" /></span>
             </Link>)}

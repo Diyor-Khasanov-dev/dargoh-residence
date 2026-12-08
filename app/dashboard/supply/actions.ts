@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash, randomUUID } from "node:crypto";
 import { Decimal128, MongoServerError, type ClientSession } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { completeMutation } from "@/lib/mutation-result";
@@ -9,7 +10,9 @@ import { debts } from "@/lib/debt-data";
 import { debtsPath } from "@/lib/debts";
 import { ensureFactoryIndex, factories } from "@/lib/warehouse-factories";
 import { ensureProductIndex, warehouseProducts } from "@/lib/warehouse-data";
-import { randomUUID } from "node:crypto";
+import { getDatabase } from "@/lib/database";
+import { messages } from "@/lib/messages";
+import { operationRows, supplyImportBytes, type OperationImportState } from "@/lib/operation-workbook";
 import { activeRequest, unassignedRequest, warehouseRequests } from "@/lib/request-data";
 import { requestsPath } from "@/lib/warehouse-requests";
 import { parseOperationAmount, toUzsMinorUnits } from "@/lib/finance";
@@ -19,7 +22,7 @@ import { getRecipient, nextSupplyNumber, requireSupplier, requireSupplyAccess, s
 import { supplyAmount, supplyPath, supplyTotal, supplyUrl, type SupplyExpense, type SupplyInvoice } from "@/lib/supply";
 import { deleteInvoice, prepareInvoice, uploadInvoice } from "@/lib/supply-invoices";
 import { appendStock, removeSupplyStock, stockTransaction } from "@/lib/stock-write";
-import { isWarehouseId, movementTransport, productName, scopedProductKey, warehousePath } from "@/lib/warehouse";
+import { isWarehouseId, movementTransport, productName, scopedProductKey, warehousePath, warehouseRegistrationPrefix } from "@/lib/warehouse";
 import { employmentToday, isEmploymentDate } from "@/lib/workers";
 
 type State = { error?: MessageKey };
@@ -35,12 +38,16 @@ function submittedRevision(form: FormData) {
   return /^\d{1,12}$/.test(revision) ? Number(revision) : null;
 }
 
-function complete(form: FormData): never {
+function refreshSupply() {
   revalidatePath(supplyPath);
   revalidatePath(debtsPath);
   revalidatePath(requestsPath);
   revalidatePath(warehousePath, "layout");
   revalidatePath("/dashboard");
+}
+
+function complete(form: FormData): never {
+  refreshSupply();
   const page = text(form, "page");
   completeMutation(supplyUrl(/^\d{1,5}$/.test(page) ? Math.max(1, Number(page)) : 1));
 }
@@ -147,6 +154,8 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
     const identity = { _id, supplierId: actor._id, ...active };
     const editTarget = revision !== null ? { scope: "supply" as const, id: _id, revision, operation: "edit" as const } : null;
     const prior = await records.findOne({ _id });
+    if (transport.registrationNumber?.toUpperCase().startsWith(warehouseRegistrationPrefix)
+        && transport.registrationNumber !== prior?.transport?.registrationNumber) return { error: "checkFields" };
     if (editTarget && (prior?.supplierId !== actor._id || prior.revision !== editTarget.revision)) {
       return { error: "approvalStale" };
     }
@@ -312,4 +321,118 @@ export async function verifySupply(_previous: State, form: FormData): Promise<St
     return { error: "saveError" };
   }
   complete(form);
+}
+
+export async function importSupply(_previous: OperationImportState, form: FormData): Promise<OperationImportState> {
+  const actor = await requireSupplier();
+  const parsed = await operationRows(form.get("workbook"), "supply");
+  if (!parsed.rows) return parsed;
+  const recipientId = text(form, "recipient");
+  if (!isWarehouseId(recipientId)) return { error: "warehouseRecipientUnavailable" };
+  const recipient = await getRecipient(recipientId);
+  if (!recipient?.fullName) return { error: "warehouseRecipientUnavailable" };
+  const files = form.getAll("invoices").filter((file): file is File => file instanceof File && file.size > 0);
+  if (files.length > 25 || files.reduce((sum, file) => sum + file.size, 0) + (form.get("workbook") as File).size > supplyImportBytes) {
+    return { error: "excelFormat" };
+  }
+  const fileByName = new Map(files.map(file => [file.name, file]));
+  if (fileByName.size !== files.length) return { error: "invalidInvoice" };
+  const invoices = new Map<string, NonNullable<Awaited<ReturnType<typeof prepareInvoice>>>>();
+
+  function unitOf(value: string) {
+    return units.find(unit => unit === value || messages.ru[unit] === value || messages.uz[unit] === value);
+  }
+
+  const recipientName = recipient.fullName;
+  const entries: { line: number; invoiceName: string; fields: Pick<SupplyExpense,
+    "date" | "product" | "from" | "recipientId" | "unit" | "quantity" | "price" | "totalAmount" |
+    "currency" | "usdRate" | "transport" | "note" | "factor" | "conversionUnit"> }[] = [];
+  for (const { row, line } of parsed.rows) {
+    const date = text(row, "date");
+    const product = productName(text(row, "product"))?.name;
+    const from = productName(text(row, "from"))?.name;
+    const unit = unitOf(text(row, "unit"));
+    const quantity = unit ? parseQuantity(text(row, "quantity"), unit) : null;
+    const price = parseOperationAmount(row);
+    const transport = movementTransport(row);
+    const note = text(row, "note");
+    const factor = text(row, "factor").replace(",", ".");
+    const alternate = text(row, "conversionUnit");
+    const conversionUnit = unitOf(alternate);
+    const invoiceName = text(row, "invoice");
+    if (!product || !from || !unit || quantity === null || !isEmploymentDate(date) || "error" in price ||
+        !transport || transport.registrationNumber?.toUpperCase().startsWith(warehouseRegistrationPrefix) ||
+        note.length > 500 || Boolean(alternate) !== Boolean(conversionUnit) || Boolean(factor) !== Boolean(conversionUnit) ||
+        (conversionUnit && (unit === conversionUnit || "error" in stockQuantity(quantity, unit, conversionUnit, factor, conversionUnit)))) {
+      return { error: "excelRow", line };
+    }
+    const file = fileByName.get(invoiceName);
+    if (!file) return { error: "invoiceRequired", line };
+    if (!invoices.has(invoiceName)) {
+      const invoice = await prepareInvoice(file);
+      if (!invoice) return { error: "invalidInvoice", line };
+      invoices.set(invoiceName, invoice);
+    }
+    const unitPrice = (price.amount * BigInt(unitScale(unit)) + BigInt(quantity) / BigInt(2)) / BigInt(quantity);
+    entries.push({ line, invoiceName, fields: {
+      date, product, from, recipientId, unit, quantity,
+      price: unitPrice.toString(), totalAmount: price.amount.toString(), currency: price.currency, usdRate: price.usdRate,
+      transport, note, factor, conversionUnit: conversionUnit ?? null,
+    } });
+  }
+
+  // Use a separate object per operation because editing or deleting one supply removes its invoice.
+  const digest = createHash("sha256").update(JSON.stringify(entries.map(({ fields, invoiceName }) =>
+    JSON.stringify([fields, invoices.get(invoiceName)!.digest])).sort())).digest("hex");
+  const _id = `${actor._id}:${digest}`;
+  const attempt = randomUUID();
+  const imports = getDatabase().collection<{ _id: string; attempt: string; importedAt: Date }>("supply_imports");
+  const uploads: SupplyInvoice[] = [];
+  let line: number | undefined;
+  let uploading = false;
+  try {
+    if (await imports.findOne({ _id })) return { error: "excelDuplicate" };
+    await ensureFactoryIndex();
+    uploading = true;
+    const results = await Promise.allSettled(entries.map(entry => uploadInvoice(invoices.get(entry.invoiceName)!).then(invoice => {
+      uploads.push(invoice);
+      return invoice;
+    })));
+    const records = results.map((result, index) => {
+      if (result.status === "rejected") {
+        line = entries[index].line;
+        throw result.reason;
+      }
+      return { ...entries[index], invoice: result.value, id: randomUUID() };
+    });
+    uploading = false;
+    const firstNumber = await nextSupplyNumber(records.length) - records.length + 1;
+    const now = new Date();
+    await stockTransaction(async session => {
+      await imports.insertOne({ _id, attempt, importedAt: now }, { session });
+      for (const [index, row] of records.entries()) {
+        line = row.line;
+        const entry: SupplyExpense = {
+          ...row.fields, recipientName, _id: row.id, number: firstNumber + index, invoice: row.invoice,
+          supplierId: actor._id, revision: 0, createdAt: now, updatedAt: now,
+        };
+        const posting = await postSupply(entry, actor, session);
+        await supplyExpenses().insertOne({ ...entry, ...posting }, { session });
+      }
+    });
+  } catch (error) {
+    const committed = await imports.findOne({ _id }).catch(() => undefined);
+    if (committed?.attempt !== attempt) {
+      // An unknown commit outcome requires confirmation before removing referenced invoices.
+      if (committed !== undefined || uploading) await Promise.all(uploads.map(invoice => deleteInvoice(invoice.key)));
+      if (committed || (error instanceof MongoServerError && error.code === 11000)) return { error: "excelDuplicate" };
+      if (uploading) return { error: "invoiceUploadFailed", line };
+      if (error instanceof SupplyConflict) return { error: error.code, line };
+      console.error("Supply import failed", error instanceof Error ? error.name : "Unknown error");
+      return { error: "excelUnavailable" };
+    }
+  }
+
+  refreshSupply();
+  return { count: entries.length };
 }

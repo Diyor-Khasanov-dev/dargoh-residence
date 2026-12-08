@@ -2,10 +2,10 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { MongoServerError, type ClientSession } from "mongodb";
-import { databaseTransaction } from "./database";
+import { databaseTransaction, getDatabase } from "./database";
 import type { MessageKey } from "./messages";
 import { stockQuantity, units, type Unit } from "./quantity";
-import { inventoryQuantity, scopedProductKey, transportFields, type Movement } from "./warehouse";
+import { inventoryQuantity, scopedProductKey, transportFields, warehouseRegistrationPrefix, type Movement } from "./warehouse";
 import { factories } from "./warehouse-factories";
 import { ensureProductIndex, warehouseProducts } from "./warehouse-data";
 
@@ -21,7 +21,28 @@ export async function stockTransaction<T>(work: (session: ClientSession) => Prom
   }
 }
 
-export async function appendStock(name: { name: string; nameKey: string }, unit: Unit, movement: Movement, session: ClientSession, factor = "", targetUnit = "", factoryId?: string):
+function registrationSequence() {
+  return getDatabase().collection<{ _id: string; number: number }>("warehouse_sequences");
+}
+
+export async function ensureRegistrationSequence() {
+  await registrationSequence().updateOne({ _id: "registration" }, { $setOnInsert: { number: 0 } }, { upsert: true });
+}
+
+async function registerMovement<T extends Movement>(movement: T, session: ClientSession): Promise<T> {
+  for (;;) {
+    const sequence = await registrationSequence().findOneAndUpdate({ _id: "registration" },
+      { $inc: { number: 1 } }, { returnDocument: "after", session });
+    if (!sequence || !Number.isSafeInteger(sequence.number)) throw new Error("Warehouse registration sequence unavailable");
+    const registrationNumber = `${warehouseRegistrationPrefix}${String(sequence.number).padStart(6, "0")}`;
+    // Never reuse an identifier that already exists in transport data created before sequencing.
+    const legacy = await warehouseProducts().findOne({ "movements.transport.registrationNumber": registrationNumber },
+      { session, projection: { _id: 1 } });
+    if (!legacy) return { ...movement, transport: { ...movement.transport, registrationNumber } };
+  }
+}
+
+export async function appendStock(name: { name: string; nameKey: string }, unit: Unit, movement: Movement, session: ClientSession, factor = "", targetUnit = "", factoryId?: string, automaticRegistration = false):
   Promise<{ error: MessageKey } | { productId: string; added: boolean; created: boolean; name: string }> {
   const products = warehouseProducts();
   const nameKey = scopedProductKey(name.nameKey, factoryId);
@@ -37,9 +58,10 @@ export async function appendStock(name: { name: string; nameKey: string }, unit:
       const factory = await factories().updateOne({ _id: factoryId }, { $inc: { stockVersion: 1 } }, { session });
       if (!factory.matchedCount) return { error: "warehouseChanged" };
     }
+    const registered = automaticRegistration ? await registerMovement(movement, session) : movement;
     const { insertedId } = await products.insertOne({
       _id: randomUUID(), name: name.name, nameKey, ...(factoryId ? { factoryId } : {}), unit: stockUnit, quantity: normalized.quantity,
-      revision: 0, movements: [{ ...movement, ...normalized }],
+      revision: 0, movements: [{ ...registered, ...normalized }],
     }, { session });
     return { productId: insertedId, added: true, created: true, name: name.name };
   }
@@ -53,7 +75,7 @@ export async function appendStock(name: { name: string; nameKey: string }, unit:
         existing.createdBy !== movement.createdBy || existing.supplyId !== movement.supplyId ||
         existing.destination?.block !== stored.destination?.block || existing.destination?.floor !== stored.destination?.floor ||
         existing.destination?.recipient !== stored.destination?.recipient ||
-        transportFields.some(key => existing.transport?.[key] !== stored.transport?.[key]) || existing.entered?.unit !== stored.entered?.unit ||
+        transportFields.some(key => (!automaticRegistration || key !== "registrationNumber") && existing.transport?.[key] !== stored.transport?.[key]) || existing.entered?.unit !== stored.entered?.unit ||
         existing.entered?.quantity !== stored.entered?.quantity || existing.entered?.factor !== stored.entered?.factor) {
       return { error: "warehouseChanged" };
     }
@@ -62,8 +84,9 @@ export async function appendStock(name: { name: string; nameKey: string }, unit:
   if (product.movements.length >= 10_000) return { error: "movementLimit" };
   if (movement.kind === "issue" && stored.quantity > product.quantity) return { error: "negativeStock" };
 
+  const registered = automaticRegistration ? await registerMovement(stored, session) : stored;
   await products.updateOne({ _id: product._id }, {
-    $push: { movements: stored },
+    $push: { movements: registered },
     $inc: { revision: 1, quantity: movement.kind === "receipt" ? stored.quantity : -stored.quantity },
   }, { session });
   return { productId: product._id, added: true, created: false, name: product.name };

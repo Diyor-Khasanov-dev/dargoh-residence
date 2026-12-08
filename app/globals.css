@@ -461,6 +461,7 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
 .records-table th, .records-table td { padding: .85rem 1rem; border-bottom: 1px solid var(--line-soft); }
 .records-table thead { background: var(--surface-muted); color: var(--muted); }
 .records-table tbody tr:last-child > * { border-bottom: 0; }
+.records-table tbody tr:nth-child(even) { background: var(--canvas); }
 .records-table tbody tr:hover { background: var(--surface-hover); }
 .records-table tbody th { min-width: 11rem; overflow-wrap: anywhere; }
 .records-table td:last-child { min-width: 9rem; }
@@ -792,7 +793,7 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
     font-size: 1rem;
   }
   .records-table tbody th .worker-name-link { min-height: var(--tap-size); }
-  .records-table tbody tr:hover { background: var(--surface); }
+  .records-table tbody tr:nth-child(even):hover { background: var(--canvas); }
   .records-table td:is(.finance-amount, :has(form), :has(.invoice-trigger)) { grid-column: 1 / -1; }
   .records-table tbody td { display: grid; align-content: start; justify-items: start; gap: .2rem; }
   .record-mobile-label { display: block; color: var(--muted); font-size: .75rem; font-weight: 600; }
@@ -851,6 +852,7 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
   .finance-date-filters { grid-template-columns: minmax(0, 1fr); }
 }
 
+.stock-metrics.seller-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stock-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
 .stock-metric { display: block; overflow-wrap: anywhere; }
 .stock-metric:hover { border-color: var(--gold); background: var(--gold-soft); }
@@ -879,11 +881,11 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
 .worker-status[data-status="outOfStock"] { background: #fae9e8; color: #882722; }
 
 @media (max-width: 64rem) {
-  .stock-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stock-metrics, .stock-metrics.seller-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 24rem) {
-  .stock-metrics { grid-template-columns: minmax(0, 1fr); }
+  .stock-metrics, .stock-metrics.seller-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 30rem) {

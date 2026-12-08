@@ -33,9 +33,12 @@ export const transportFields = ["registrationNumber", "vehicleType", "vehicleNum
 export const transportFieldMaxLength = { registrationNumber: 40, vehicleType: 80, vehicleNumber: 40 } as const;
 export type MovementTransport = Partial<Record<typeof transportFields[number], string>>;
 
-export function movementTransport(form: FormData): MovementTransport | null {
+export const warehouseRegistrationPrefix = "WH-";
+
+export function movementTransport(form: FormData, includeRegistration = true): MovementTransport | null {
   const transport: MovementTransport = {};
   for (const key of transportFields) {
+    if (key === "registrationNumber" && !includeRegistration) continue;
     const value = form.get(key);
     if (value === null) continue;
     if (typeof value !== "string" || /[\p{Cc}]/u.test(value)) return null;
