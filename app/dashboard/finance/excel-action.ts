@@ -6,7 +6,8 @@ import { revalidatePath } from "next/cache";
 import { databaseTransaction, getDatabase } from "@/lib/database";
 import { recordActivity } from "@/lib/activity";
 import { financeEntries, requireAccountant } from "@/lib/finance-data";
-import { excelBytes, readWorkbook } from "@/lib/finance-excel";
+import { readWorkbook } from "@/lib/finance-excel";
+import { excelBytes } from "@/lib/workbook-input";
 import { financePath } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 

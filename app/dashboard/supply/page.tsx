@@ -1,3 +1,6 @@
+import { ExcelImport } from "@/app/ui/excel-import";
+import { importSupply } from "./actions";
+import { SupplyExcelFields } from "./excel-fields";
 import { findRequest } from "@/lib/request-data";
 import { ExcelLink, TableChoices } from "@/app/ui/table-controls";
 import { tableOrder, tableUrl } from "@/lib/table-query";
@@ -36,6 +39,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const canVerify = actor.role === "warehouseman";
   const selection = typeof params.operation === "string" ? params.operation : undefined;
   const adding = canEdit && selection === "new";
+  const importing = canEdit && selection === "import";
   const managing = canEdit && selection?.startsWith("manage-");
   const selectedId = managing ? selection?.slice(7) : selection;
   const page = typeof params.page === "string" && /^\d{1,5}$/.test(params.page) ? Math.max(1, Number(params.page)) : 1;
@@ -53,13 +57,13 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const requestId = adding && typeof params.request === "string" ? params.request : undefined;
   const request = requestId && isWarehouseId(requestId) ? await findRequest(requestId, actor.role) : null;
   if (requestId && (!request || request.supplyId)) redirect(closeUrl);
-  if (selection && !adding && !selected) redirect(closeUrl);
+  if (selection && !adding && !importing && !selected) redirect(closeUrl);
   const editTarget = selected && managing ? { scope: "supply" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
   const deleteTarget = editTarget && { ...editTarget, operation: "delete" as const };
   const [editApproval, deleteApproval, warehousemen] = await Promise.all([
     editTarget ? approvalStatus(actor._id, editTarget) : undefined,
     deleteTarget ? approvalStatus(actor._id, deleteTarget) : undefined,
-    adding || managing ? authCollections().accounts.find(availableWarehousemen(), {
+    adding || importing || managing ? authCollections().accounts.find(availableWarehousemen(), {
       projection: { fullName: 1 },
     }).sort({ fullName: 1, _id: 1 }).toArray() : [],
   ]);
@@ -113,6 +117,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
       <header className="dashboard-heading workers-heading">
         <div><h1 id="supply-heading" tabIndex={-1}>{t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
         <div className="finance-toolbar"><ExcelLink href={tableUrl(`${supplyPath}/excel`, context)} label={t.excelExport} />
+        {canEdit && <Link id="supply-import" href={url(page, "import")} scroll={false} className="button-link button-secondary">{t.excelImport}</Link>}
         {canEdit && <Link id="supply-new" href={url(page, "new")} scroll={false} className="button-link button-primary">
           <Plus size={17} aria-hidden="true" /> {t.supplyAdd}
         </Link>}
@@ -184,9 +189,12 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
         <span>{t.page} {page}</span>
         {entries.length > pageSize && <Link href={url(page + 1)} className="button-link button-secondary">{t.next}</Link>}
       </nav>}
-      {(selected || adding) && (
-        <RouteDialog key={selection} title={selected ? (managing ? t.supplyEdit : selected.product) : t.supplyAdd} closeLabel={t.close} closeUrl={closeUrl}
-          queryParam="operation" triggerId={`supply-${selected?._id ?? "new"}`} fallbackTriggerId="supply-heading">
+      {(selected || adding || importing) && (
+        <RouteDialog key={selection} title={importing ? t.excelImport : selected ? (managing ? t.supplyEdit : selected.product) : t.supplyAdd} closeLabel={t.close} closeUrl={closeUrl}
+          queryParam="operation" triggerId={`supply-${selected?._id ?? (importing ? "import" : "new")}`} fallbackTriggerId="supply-heading">
+          {importing && <ExcelImport locale={locale} template={`${supplyPath}/excel?template=1`} help="excelSupplyHelp" submit={importSupply}>
+            <SupplyExcelFields locale={locale} recipients={recipients} />
+          </ExcelImport>}
           {selected && editTarget && deleteTarget ? <>
             <ApprovalGate key={`edit-${selected.revision}`} status={editApproval} target={editTarget} locale={locale}>
               <SupplyForm id={selected._id} entry={{
@@ -208,7 +216,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
             {canEdit && <div className="account-actions">
               <Link href={url(page, `manage-${selected._id}`)} replace scroll={false} className="button-link button-secondary">{t.supplyManage}</Link>
             </div>}
-          </> : <SupplyForm id={randomUUID()} request={request ?? undefined} locale={locale} today={employmentToday()} page={page} recipients={recipients} />}
+          </> : adding && <SupplyForm id={randomUUID()} request={request ?? undefined} locale={locale} today={employmentToday()} page={page} recipients={recipients} />}
         </RouteDialog>
       )}
     </section>

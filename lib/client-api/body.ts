@@ -36,14 +36,16 @@ export async function readJson(request: Request): Promise<Record<string, unknown
   return value as Record<string, unknown>;
 }
 
-export async function readFields(request: Request, upload?: "invoice" | "workbook") {
+export async function readFields(request: Request, upload?: "invoice" | "workbook" | "supplyWorkbook") {
   if (upload && /^multipart\/form-data(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
-    const limit = upload === "invoice" ? 4 * 1024 * 1024 + 32 * 1024 : 512 * 1024 + 16 * 1024;
+    const limit = upload === "workbook" ? 512 * 1024 + 16 * 1024 : 4 * 1024 * 1024 + 32 * 1024;
     const body = await readBody(request, limit);
     const form = await body.formData().catch(() => null);
     if (!form) throw new ApiError(400, "invalidBody");
     for (const [key, value] of form) {
-      if (form.getAll(key).length !== 1 || (typeof value !== "string" && key !== upload)) {
+      if (upload === "supplyWorkbook" && key === "invoices" && value instanceof File) continue;
+      const fileKey = upload === "supplyWorkbook" ? "workbook" : upload;
+      if (form.getAll(key).length !== 1 || (typeof value !== "string" && key !== fileKey)) {
         throw new ApiError(400, "invalidBody");
       }
     }

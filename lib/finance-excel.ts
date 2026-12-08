@@ -1,7 +1,6 @@
 import "server-only";
 
-import ExcelJS from "exceljs";
-import { fromBuffer, type ZipFile, type Entry } from "yauzl";
+import { excelDate, openWorkbook } from "./workbook-input";
 import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, paymentMethods } from "./finance";
 import type { FinanceLedgerEntry } from "./finance-data";
 import { messages, type Locale } from "./messages";
@@ -9,7 +8,6 @@ import { tableWorkbook } from "./table-export";
 import { isEmploymentDate } from "./workers";
 
 const excelRows = 1000;
-export const excelBytes = 512 * 1024;
 const headers = ["name", "amount", "currency", "date", "kind", "method"];
 
 function localizedHeaders(locale: Locale, rateHeader?: string, includeComment = false) {
@@ -29,86 +27,61 @@ export function excelMoney(minor: bigint) {
   return abs < BigInt("1000000000000000") ? Number(value) : value;
 }
 
-function ledgerHeaders(locale: Locale) {
+function ledgerHeaders(locale: Locale, legacy = false) {
   const t = messages[locale];
-  return ["№", t.entryName, t.date, t.income, t.expense, `${t.balance} (UZS)`,
-    t.currency, t.counterparty, t.paymentMethod, t.usdRate, t.paymentComment];
+  return ["№", t.entryName, t.date, t.income, t.expense, legacy ? `${t.balance} (UZS)` : t.balance,
+    ...(legacy ? [t.currency] : []), t.counterparty, t.paymentMethod, t.usdRate, t.paymentComment];
 }
 
 export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale) {
-  const totals = { income: BigInt(0), expense: BigInt(0) };
-  const missing = { income: false, expense: false };
-  const columns = (entries ? ledgerHeaders(locale) : localizedHeaders(locale, messages[locale].usdRate, true))
+  const t = messages[locale];
+  const totals = new Map(["totalLabel", ...paymentMethods].map(key => [key, {
+    income: BigInt(0), expense: BigInt(0), missingIncome: false, missingExpense: false,
+  }]));
+  const columns = (entries ? ledgerHeaders(locale) : localizedHeaders(locale, t.usdRate, true))
     .map((header, index) => ({
       header,
       width: entries ? (index === 0 ? 8 : index === 1 ? 36 : 22) : index === 0 ? 36 : 22,
-      ...((entries ? [3, 4, 5].includes(index) : index === 1) ? { style: { numFmt: "#,##0.00" } } : {}),
     }));
   async function* rows() {
     if (!entries) return;
     let number = 0;
     for await (const entry of entries) {
       const { kind, currency, usdRate, amountUzs, balanceUzs } = entry;
-      const amount = excelMoney(BigInt(entry.amount));
-      if (amountUzs === null) missing[kind] = true;
-      else totals[kind] += BigInt(amountUzs);
+      const amount = currencyCell(BigInt(entry.amount), currency);
+      for (const key of ["totalLabel", entry.method]) {
+        const group = totals.get(key)!;
+        if (amountUzs !== null) group[kind] += BigInt(amountUzs);
+        else if (kind === "income") group.missingIncome = true;
+        else group.missingExpense = true;
+      }
       yield [++number, entry.name, entry.date, kind === "income" ? amount : null, kind === "expense" ? amount : null,
-        balanceUzs === null ? "—" : excelMoney(BigInt(balanceUzs)), currency, entry.counterparty ?? "", entry.method,
+        balanceUzs === null ? "—" : currencyCell(BigInt(balanceUzs), "UZS"), entry.counterparty ?? "", t[entry.method],
         usdRate ? Number(rateField(usdRate)) : "", entry.paymentComment ?? ""];
     }
   }
-  return tableWorkbook(request, entries ? "dargoh-finance" : "dargoh-finance-template", "Transactions", columns, rows(), {
-    footer: () => entries ? [[], totalHeaders(locale), [
-      missing.income ? "—" : excelMoney(totals.income),
-      missing.expense ? "—" : excelMoney(totals.expense),
-      missing.income || missing.expense ? "—" : excelMoney(totals.income - totals.expense),
-    ]] : [],
+  return tableWorkbook(request, entries ? "dargoh-finance" : "dargoh-finance-template", t.finance, columns, rows(), {
+    footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale)], ...(["totalLabel", ...paymentMethods] as const).map(key => {
+      const total = totals.get(key)!;
+      return [t[key],
+        total.missingIncome ? "—" : currencyCell(total.income, "UZS"),
+        total.missingExpense ? "—" : currencyCell(total.expense, "UZS"),
+        total.missingIncome || total.missingExpense ? "—" : currencyCell(total.income - total.expense, "UZS")];
+    })] : [],
   });
 }
 
-async function checkArchive(bytes: Buffer) {
-  const zip = await new Promise<ZipFile>((resolve, reject) => {
-    fromBuffer(bytes, { lazyEntries: true, validateEntrySizes: true }, (error, file) =>
-      error ? reject(error) : resolve(file));
-  });
-  try {
-    if (zip.entryCount > 500) throw new Error("Too many workbook parts");
-    let total = 0;
-    const limit = 8 * 1024 * 1024;
-    await new Promise<void>((resolve, reject) => {
-      zip.once("error", reject);
-      zip.once("end", resolve);
-      zip.on("entry", (entry: Entry) => {
-        if (entry.uncompressedSize > limit - total) {
-          reject(new Error("Workbook exceeds expanded size limit"));
-          return;
-        }
-        zip.openReadStream(entry, (error, stream) => {
-          if (error) { reject(error); return; }
-          stream.on("error", reject);
-          stream.on("data", (chunk: Buffer) => {
-            total += chunk.length;
-            if (total > limit) {
-              stream.destroy(new Error("Workbook exceeds expanded size limit"));
-            }
-          });
-          stream.once("end", () => zip.readEntry());
-        });
-      });
-      zip.readEntry();
-    });
-  } finally {
-    zip.close();
-  }
+function currencyCell(minor: bigint, currency: "UZS" | "USD") {
+  const value = excelMoney(minor);
+  return typeof value === "number" ? { value, numFmt: `#,##0.00 "${currency}"` } : `${value} ${currency}`;
 }
 
 export async function readWorkbook(bytes: Buffer) {
-  await checkArchive(bytes);
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(new Uint8Array(bytes).buffer);
+  const book = await openWorkbook(bytes);
   const [sheet] = book.worksheets;
   const ledgerFormats = [ledgerHeaders("ru"), ledgerHeaders("uz")];
-  const formats = [...ledgerFormats, headers, localizedHeaders("ru"), localizedHeaders("uz"),
+  const legacyLedgerFormats = [ledgerHeaders("ru", true), ledgerHeaders("uz", true)];
+  const formats = [...ledgerFormats, ...legacyLedgerFormats, headers, localizedHeaders("ru"), localizedHeaders("uz"),
     localizedHeaders("ru", messages.ru.usdRate), localizedHeaders("uz", messages.uz.usdRate),
     localizedHeaders("ru", messages.ru.usdRate, true), localizedHeaders("uz", messages.uz.usdRate, true),
     localizedHeaders("ru", "Курс USDT в UZS"), localizedHeaders("uz", "USDT ning UZS kursi"),
@@ -118,7 +91,15 @@ export async function readWorkbook(bytes: Buffer) {
   if (!sheet || book.worksheets.length !== 1 || !columns) return { error: "excelFormat" as const };
 
   let lastDataRow = sheet.rowCount;
-  if (sheet.rowCount >= 4) {
+  if (ledgerFormats.includes(columns) && sheet.rowCount >= 7) {
+    const footerStart = sheet.rowCount - 4;
+    const hasFooter = (["ru", "uz"] as const).some(locale => {
+      const t = messages[locale];
+      return [t.paymentMethod, ...totalHeaders(locale)].every((label, index) => sheet.getRow(footerStart).getCell(index + 1).value === label)
+        && (["totalLabel", ...paymentMethods] as const).every((key, index) => sheet.getRow(footerStart + index + 1).getCell(1).value === t[key]);
+    });
+    if (hasFooter && sheet.getRow(footerStart - 1).actualCellCount === 0) lastDataRow = footerStart - 2;
+  } else if (sheet.rowCount >= 4) {
     const label = sheet.getRow(sheet.rowCount - 1);
     const total = sheet.getRow(sheet.rowCount);
     const headerMatches = (["ru", "uz"] as const).some((locale) =>
@@ -136,21 +117,25 @@ export async function readWorkbook(bytes: Buffer) {
     const cells = columns.map((_, i) => sheet.getRow(line).getCell(i + 1).value);
     if (cells.every((value) => value === null || value === "")) continue;
     let values = cells;
-    if (ledgerFormats.includes(columns)) {
-      const [, name, date, income, expense, , currency, counterparty, method, rate, comment] = cells;
+    if (ledgerFormats.includes(columns) || legacyLedgerFormats.includes(columns)) {
+      const [, name, date, income, expense] = cells;
+      const legacy = legacyLedgerFormats.includes(columns);
+      const [counterparty, method, rate, comment] = cells.slice(legacy ? 7 : 6);
       const hasIncome = income !== null && income !== "";
       const hasExpense = expense !== null && expense !== "";
       if (hasIncome === hasExpense) return { error: "excelRow" as const, line };
-      values = [name, hasIncome ? income : expense, currency, date, hasIncome ? "income" : "expense", method, counterparty, rate, comment];
+      const cell = sheet.getRow(line).getCell(hasIncome ? 4 : 5);
+      const embedded = typeof cell.value === "string" ? /^(.+) (USD|UZS)$/.exec(cell.value) : null;
+      const currency = legacy ? cells[6] : embedded?.[2] ?? /"(USD|UZS)"/.exec(cell.numFmt ?? "")?.[1];
+      values = [name, embedded?.[1] ?? cell.value, currency, date, hasIncome ? "income" : "expense", method, counterparty, rate, comment];
     }
     const [rawName, rawAmount, rawCurrency, rawDate, rawKind, rawMethod, rawCounterparty, rawRate, rawComment] = values;
     const name = typeof rawName === "string" ? rawName.trim().replace(/\s+/gu, " ") : "";
     const amount = typeof rawAmount === "string" || typeof rawAmount === "number" ? parseAmount(String(rawAmount)) : null;
-    const date = rawDate instanceof Date && Number.isFinite(rawDate.valueOf()) && rawDate.toISOString().endsWith("T00:00:00.000Z")
-      ? rawDate.toISOString().slice(0, 10) : typeof rawDate === "string" ? rawDate.trim() : "";
+    const date = excelDate(rawDate);
     const currency = currencies.find((value) => value === rawCurrency);
-    const kind = entryKinds.find((value) => value === rawKind);
-    const method = paymentMethods.find((value) => value === rawMethod);
+    const kind = entryKinds.find((value) => value === rawKind || messages.ru[value] === rawKind || messages.uz[value] === rawKind);
+    const method = paymentMethods.find((value) => value === rawMethod || messages.ru[value] === rawMethod || messages.uz[value] === rawMethod);
     const counterparty = typeof rawCounterparty === "string" ? rawCounterparty.trim().replace(/\s+/gu, " ") : "";
     const usdRate = currency === "USD" && (typeof rawRate === "string" || typeof rawRate === "number")
       ? parseRate(String(rawRate)) : null;

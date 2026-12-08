@@ -1,6 +1,7 @@
 import "server-only";
 
 import { decideApproval, requestApproval } from "@/app/dashboard/approvals/actions";
+import { importDebts } from "@/app/dashboard/debts/excel-action";
 import { deleteDebt, payCreditor, saveDebt } from "@/app/dashboard/debts/actions";
 import { deleteEntry, saveEntry } from "@/app/dashboard/finance/actions";
 import { importWorkbook } from "@/app/dashboard/finance/excel-action";
@@ -8,7 +9,7 @@ import { manageFuturePayment, saveFuturePayment } from "@/app/dashboard/future-p
 import { markActivityRead } from "@/app/dashboard/notifications/actions";
 import { decideRequest, deleteRequest, saveRequest } from "@/app/dashboard/requests/actions";
 import { updateProfile } from "@/app/dashboard/settings/actions";
-import { deleteSupply, saveSupply, verifySupply } from "@/app/dashboard/supply/actions";
+import { deleteSupply, importSupply, saveSupply, verifySupply } from "@/app/dashboard/supply/actions";
 import { saveFactory } from "@/app/dashboard/warehouse/factory-actions";
 import { changeMovement, createMovement, deleteProduct, saveProduct, saveStockMinimum } from "@/app/dashboard/warehouse/actions";
 import { manageWorker, saveWorker } from "@/app/dashboard/workers/actions";
@@ -20,7 +21,7 @@ import { accountants, ApiError, directors, requireRole, staff, suppliers, wareho
 type FormAction = (form: FormData) => Promise<unknown>;
 
 function write(path: string, roles: Endpoint["roles"], description: string, example: string, action: FormAction,
-  upload?: "invoice" | "workbook"): Endpoint {
+  upload?: "invoice" | "workbook" | "supplyWorkbook"): Endpoint {
   return { path, method: "POST", roles, description, example, run: async ({ request }) => action(await readFields(request, upload)) };
 }
 
@@ -54,6 +55,8 @@ export const writes: readonly Endpoint[] = [
   write("finance/delete", accountants, "Delete a ledger entry with approval. Linked debt and scheduled expenses are managed through their original workflows.", reference, f => deleteEntry({}, f)),
   write("finance/import", accountants, "Import an Excel workbook atomically. Duplicate workbooks are rejected. Limit 512 KiB and 1,000 rows.",
     "multipart/form-data: workbook=@finance.xlsx", f => importWorkbook({}, f), "workbook"),
+  write("debts/import", accountants, "Import debt records atomically using the localized debt workbook template. Up to 1,000 rows and 512 KiB.",
+    "multipart/form-data: workbook=@debts.xlsx", f => importDebts({}, f), "workbook"),
   write("debts/save", accountants, "Create a debt in UZS or USD. Use usdRate with USD; the debt groups under the existing creditor name. Include revision to edit with approval.", JSON.stringify({ id, creditor: "Supplier", purpose: "Materials", amount: money.amount, date: money.date }), f => saveDebt({}, f)),
   write("debts/pay", accountants, "Post a creditor-level payment as a finance expense. Send creditor instead of a debt id. Use a new paymentId for each payment and reuse it on retry. Excess remains visible as overpayment. Supports currency, usdRate and paymentComment for method other.",
     JSON.stringify({ creditor: "Supplier", paymentId: "22222222-2222-4222-8222-222222222222", ...money }), f => payCreditor({}, f)),
@@ -66,9 +69,9 @@ export const writes: readonly Endpoint[] = [
   write("warehouse/factories/create", warehousemen, "Create a named seller (the warehouse factory record).", JSON.stringify({ id, name: "Cement Factory" }), f => saveFactory("create", {}, f)),
   write("warehouse/factories/rename", warehousemen, "Rename a seller with director approval.", JSON.stringify({ id, revision: 0, name: "New Factory Name" }), f => saveFactory("edit", {}, f)),
   write("warehouse/factories/delete", warehousemen, "Delete an empty seller inventory with director approval.", reference, f => saveFactory("delete", {}, f)),
-  write("warehouse/movements/create", warehousemen, "Receive or issue stock. Include factoryId to use the seller’s stock. Optional vehicle fields are registrationNumber, vehicleType and vehicleNumber. Issues require block, floor and recipient. Use conversionUnit and factor when entering a different unit from stock.",
-    JSON.stringify({ movementId: id, factoryId: "22222222-2222-4222-8222-222222222222", name: "Cement", kind: "issue", unit: "kg", quantity: "25.5", registrationNumber: "00027", vehicleType: "Truck", vehicleNumber: "01 A 123 BC", ...destination }), f => createMovement({}, f)),
-  write("warehouse/movements/change", warehousemen, "Update or remove a movement with approval. Use the enclosing product id and revision. An update includes kind, unit, quantity and any required destination or conversion. Omitted vehicle fields are retained; send an empty string to clear a field.",
+  write("warehouse/movements/create", warehousemen, "Receive or issue stock. Include factoryId to use the seller’s stock. Registration numbers are generated automatically. Optional vehicle fields are vehicleType and vehicleNumber. Issues require block, floor and recipient. Use conversionUnit and factor when entering a different unit from stock.",
+    JSON.stringify({ movementId: id, factoryId: "22222222-2222-4222-8222-222222222222", name: "Cement", kind: "issue", unit: "kg", quantity: "25.5", vehicleType: "Truck", vehicleNumber: "01 A 123 BC", ...destination }), f => createMovement({}, f)),
+  write("warehouse/movements/change", warehousemen, "Update or remove a movement with approval. Use the enclosing product id and revision. An update includes kind, unit, quantity and any required destination or conversion. Registration numbers are preserved. Omitted vehicle fields are retained; send an empty string to clear a field.",
     JSON.stringify({ id, revision: 2, movementId: "22222222-2222-4222-8222-222222222222", operation: "remove" }), f => changeMovement({}, f)),
   write("warehouse/products/rename", warehousemen, "Rename a product with approval.", JSON.stringify({ id, revision: 0, name: "Cement" }), f => saveProduct({}, f)),
   write("warehouse/products/delete", warehousemen, "Delete a product with no movements and with approval.", reference, f => deleteProduct({}, f)),
@@ -78,6 +81,8 @@ export const writes: readonly Endpoint[] = [
     JSON.stringify({ id, product: "Cement", unit: "kg", quantity: "25", note: "For repairs" }), f => saveRequest({}, f)),
   write("requests/decide", directors, "Approve or cancel a procurement request with its current revision. Only approved requests are visible to suppliers.", JSON.stringify({ id, revision: 0, status: "approved" }), f => decideRequest({}, f)),
   write("requests/delete", warehousemen, "Delete a warehouse request with approval.", reference, f => deleteRequest({}, f)),
+  write("supply/import", suppliers, "Import up to 25 supply rows using the localized template. Assign one warehouseman and attach the named invoice for every row. The workbook and invoices together may be up to 4 MiB.",
+    "multipart/form-data: workbook=@supply.xlsx, recipient=<worker-id>, invoices=@invoice-a.jpg, invoices=@invoice-b.png", f => importSupply({}, f), "supplyWorkbook"),
   write("supply/save", suppliers, "Create a supplier purchase with amount as the UZS or USD total, and usdRate for USD. Posting creates a seller stock receipt and debt atomically. Optional fields are registrationNumber, vehicleType, vehicleNumber, note, and conversionUnit with factor. Attach a JPEG, PNG or WebP up to 4 MiB. Send the assigned warehouseman's id as recipient. Include requestId to fulfill an approved request with its exact product, unit and quantity. Editing with revision requires approval and may keep the existing invoice.",
     `multipart/form-data: id=${id}, date=${money.date}, product=Cement, unit=kg, quantity=25, amount=62500, currency=UZS, registrationNumber=00027, vehicleType=Truck, vehicleNumber=01 A 123 BC, from=Merchant, recipient=<worker-id>, invoice=@invoice.jpg`, f => saveSupply({}, f), "invoice"),
   write("supply/delete", suppliers, "Delete an owned supply with approval. A linked receipt is reversed if stock allows.", reference, f => deleteSupply({}, f)),

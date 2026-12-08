@@ -1,9 +1,10 @@
+import { operationTemplate } from "@/lib/operation-workbook";
 import { toUzsMinorUnits } from "@/lib/finance";
 import { excelMoney } from "@/lib/finance-excel";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { unitScale } from "@/lib/quantity";
-import { findSupply, requireSupplyAccess } from "@/lib/supply-data";
+import { findSupply, requireSupplier, requireSupplyAccess } from "@/lib/supply-data";
 import { supplyAmount, supplyMeasurements, supplyOrders, supplyStatuses, type SupplyExpense } from "@/lib/supply";
 import { supplySettlements } from "@/lib/supply-settlements";
 import { tableWorkbook } from "@/lib/table-export";
@@ -13,6 +14,10 @@ import { transportFields } from "@/lib/warehouse";
 const measures = ["kg", "meter", "liter", "cubicMeter", "pieces"] as const;
 
 export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.get("template") === "1") {
+    await requireSupplier();
+    return operationTemplate(request, "supply", await getLocale());
+  }
   const actor = await requireSupplyAccess();
   const t = messages[await getLocale()];
   const query = new URL(request.url).searchParams;
@@ -57,7 +62,7 @@ export async function GET(request: Request) {
   return tableWorkbook(request, "dargoh-supply", t.supply, [
     { header: "№", width: 10 }, { header: t.date, width: 16 }, { header: t.purchaseProduct, width: 30 },
     ...transportFields.map(key => ({ header: t[key], width: 22 })),
-    ...measures.flatMap(unit => [t[unit], `${t[unit]} · USD`, `${t[unit]} · UZS`].map(header => ({ header, width: 18 }))),
+    ...measures.flatMap(unit => [t.excelTotalUnit.replace("{unit}", t[unit]), ...["USD", "UZS"].map(currency => t.excelUnitPrice.replace("{unit}", t[unit]).replace("{currency}", currency))].map(header => ({ header, width: 18 }))),
     { header: `${t.supplyTotal} (UZS)`, width: 22 }, { header: `${t.supplyTotal} (USD)`, width: 22 },
     ...(showDebt ? [t.paymentMethod, `${t.legacyDebtPaid} (UZS)`, `${t.legacyDebtBalance} (UZS)`].map(header => ({ header, width: 22 })) : []),
     ...[t.requestNote, t.supplyFrom, t.supplyRecipient, t.supplyInvoice, t.status].map(header => ({ header, width: 24 })),

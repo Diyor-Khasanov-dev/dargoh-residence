@@ -1,3 +1,5 @@
+import { ExcelImport } from "@/app/ui/excel-import";
+import { importDebts } from "./excel-action";
 import { TableChoices } from "@/app/ui/table-controls";
 import { randomUUID } from "node:crypto";
 import { Download, Plus, Search, WalletCards } from "lucide-react";
@@ -32,6 +34,7 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
   const listUrl = debtUrl(query);
   const selection = typeof params.debt === "string" ? params.debt : null;
   const adding = canEdit && selection === "new";
+  const importing = canEdit && selection === "import";
   const paying = canEdit && selection === "pay" && Boolean(query.creditor);
   const mode = selection?.startsWith("edit-") ? "edit"
     : selection?.startsWith("delete-") ? "delete" : "view";
@@ -43,7 +46,7 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
     query.creditor ? creditorPayments(query.creditor).limit(size).toArray() : [],
   ]);
   if (query.creditor && !account) redirect(debtsPath);
-  if (selection && !adding && !paying && (!debt || (debt.deletedAt && BigInt(debt.paid.toString()) === BigInt(0)))) redirect(listUrl);
+  if (selection && !adding && !importing && !paying && (!debt || (debt.deletedAt && BigInt(debt.paid.toString()) === BigInt(0)))) redirect(listUrl);
   const target: ApprovalTarget | null = debt && !debt.supplyId && canEdit && (mode === "edit" || mode === "delete")
     ? { scope: "debt" as const, id: debt._id, revision: debt.revision, operation: mode }
     : null;
@@ -64,7 +67,7 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
   const accountAmount = BigInt(account?.amount.toString() ?? "0");
   const accountPaid = BigInt(account?.paid.toString() ?? "0");
   const accountTotals = debtAmounts(accountAmount, accountPaid);
-  const title = adding ? t.addDebt : paying ? t.payCreditor : mode === "edit" ? t.editDebt
+  const title = importing ? t.excelImport : adding ? t.addDebt : paying ? t.payCreditor : mode === "edit" ? t.editDebt
     : mode === "delete" ? t.deleteDebt : debt?.purpose ?? t.debts;
 
   return (
@@ -76,6 +79,7 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
           {query.creditor && <a href={`${debtsPath}/excel${exportQuery ? `?${exportQuery}` : ""}`} className="button-link button-secondary">
             <Download size={17} aria-hidden="true" />{t.excelExport}
           </a>}
+          {canEdit && <Link id="debt-import" href={debtUrl(query, "import")} scroll={false} className="button-link button-secondary">{t.excelImport}</Link>}
           {canEdit && account && <Link id="debt-pay" href={debtUrl(query, "pay")} scroll={false} className="button-link button-primary">
             <WalletCards size={17} aria-hidden="true" />{t.payCreditor}
           </Link>}
@@ -152,8 +156,9 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
           <strong>{money(BigInt(payment.amount.toString()), payment.currency === "USD" ? "USD" : "UZS")}</strong>
         </li>)}</ul>
       </section>}
-      {(adding || debt || paying) && <RouteDialog key={selection} title={title} closeLabel={t.close} closeUrl={listUrl}
-        queryParam="debt" triggerId={`debt-${paying ? "pay" : debt?._id ?? "new"}`} fallbackTriggerId="debts-heading">
+      {(adding || debt || paying || importing) && <RouteDialog key={selection} title={title} closeLabel={t.close} closeUrl={listUrl}
+        queryParam="debt" triggerId={`debt-${paying ? "pay" : importing ? "import" : debt?._id ?? "new"}`} fallbackTriggerId="debts-heading">
+        {importing && <ExcelImport locale={locale} template={`${debtsPath}/excel?template=1`} help="excelDebtHelp" submit={importDebts} />}
         {adding && <DebtForm id={randomUUID()} locale={locale} query={query} closeUrl={listUrl} today={today} />}
         {debt && mode === "view" && <>
           {debt.deletedAt && <p className="debt-payment-notice field-help">{t.archivedDebt}</p>}

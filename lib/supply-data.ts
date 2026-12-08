@@ -33,9 +33,9 @@ export async function requireSupplier() {
   return session;
 }
 
-export async function nextSupplyNumber() {
+export async function nextSupplyNumber(count = 1) {
   const sequence = await getDatabase().collection<{ _id: string; number: number }>("supply_sequences")
-    .findOneAndUpdate({ _id: "expenses" }, { $inc: { number: 1 } }, { upsert: true, returnDocument: "after" });
+    .findOneAndUpdate({ _id: "expenses" }, { $inc: { number: count } }, { upsert: true, returnDocument: "after" });
   if (!sequence) throw new Error("Supply expense sequence unavailable");
   return sequence.number;
 }

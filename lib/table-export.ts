@@ -3,7 +3,12 @@ import "server-only";
 import { PassThrough, Readable } from "node:stream";
 import ExcelJS from "exceljs";
 
-type Cell = string | number | boolean | null | undefined;
+type Cell = string | number | boolean | null | undefined | { value: number; numFmt: string };
+const white = "FFFFFFFF";
+const alternate = "FFFAF9F6";
+const ink = "FF252A34";
+const edge = { style: "thin", color: { argb: "FFD7D2C8" } } as const;
+const borders = { top: edge, right: edge, bottom: edge, left: edge };
 type Column = { header: string; width?: number; style?: Partial<ExcelJS.Style> };
 
 export function tableWorkbook(request: Request, filename: string, title: string, columns: Column[],
@@ -17,6 +22,22 @@ export function tableWorkbook(request: Request, filename: string, title: string,
   let sheetCount = 0;
   let rowCount = 0;
   const groups = options?.groups ?? [];
+  function styleRow(row: ExcelJS.Row, background: string, heading = false) {
+    for (let column = 1; column <= columns.length; column++) {
+      const cell = row.getCell(column);
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: background } };
+      cell.border = borders;
+      cell.font = { name: "Calibri", size: 11, bold: heading, color: { argb: heading ? white : ink } };
+      cell.alignment = { vertical: "middle", ...(heading ? { wrapText: true } : {}), ...cell.alignment };
+    }
+  }
+  function addRow(sheet: ExcelJS.Worksheet, values: readonly Cell[]) {
+    const row = sheet.addRow(values.map(value => typeof value === "object" && value ? value.value : value));
+    values.forEach((value, index) => {
+      if (typeof value === "object" && value) row.getCell(index + 1).numFmt = value.numFmt;
+    });
+    return row;
+  }
   const newSheet = () => {
     sheetCount++;
     const sheet = book.addWorksheet(sheetCount === 1 ? title : `${title.slice(0, 23)} ${sheetCount}`,
@@ -24,7 +45,8 @@ export function tableWorkbook(request: Request, filename: string, title: string,
     if (groups.length) {
       sheet.columns = columns.map(({ width, style }) => ({ width, style }));
       const groupRow = sheet.getRow(1);
-      groupRow.font = { bold: true };
+      styleRow(groupRow, ink, true);
+      groupRow.height = 24;
       for (const { start, end, label } of groups) {
         sheet.mergeCells(1, start, 1, end);
         groupRow.getCell(start).value = label;
@@ -37,7 +59,8 @@ export function tableWorkbook(request: Request, filename: string, title: string,
     rowCount = groups.length ? 2 : 1;
     const header = sheet.getRow(rowCount);
     if (groups.length) header.values = columns.map(column => column.header);
-    header.font = { bold: true };
+    styleRow(header, ink, true);
+    header.height = 32;
     header.commit();
     return sheet;
   };
@@ -50,11 +73,13 @@ export function tableWorkbook(request: Request, filename: string, title: string,
       let sheet = newSheet();
       for await (const values of rows) {
         if (output.destroyed || request.signal.aborted) break;
-        if (rowCount >= 1_048_572) {
+        if (rowCount >= 1_048_560) {
           sheet.commit();
           sheet = newSheet();
         }
-        sheet.addRow([...values]).commit();
+        const row = addRow(sheet, values);
+        styleRow(row, (rowCount - (groups.length ? 2 : 1)) % 2 ? alternate : white);
+        row.commit();
         rowCount++;
         if (output.writableNeedDrain) await new Promise<void>((resolve) => {
           const resume = () => { output.off("drain", resume); output.off("close", resume); resolve(); };
@@ -64,9 +89,15 @@ export function tableWorkbook(request: Request, filename: string, title: string,
       }
       if (!output.destroyed) {
         for (const values of options?.footer?.() ?? []) {
-          const row = sheet.addRow([...values]);
-          row.font = { bold: true };
-          for (let i = 1; i <= 3; i++) if (typeof values[i - 1] === "number") row.getCell(i).numFmt = "#,##0.00";
+          const row = addRow(sheet, values);
+          if (values.length) {
+            styleRow(row, "FFFBF1DB");
+            row.height = 30;
+            row.eachCell({ includeEmpty: true }, cell => {
+              cell.font = { ...cell.font, bold: true };
+              cell.alignment = { ...cell.alignment, wrapText: true };
+            });
+          }
           row.commit();
         }
         await book.commit();

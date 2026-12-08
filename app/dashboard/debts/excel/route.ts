@@ -1,13 +1,18 @@
+import { operationTemplate } from "@/lib/operation-workbook";
 import { creditorAccount, creditorHistory, creditorPayments, creditorPaymentTotals } from "@/lib/debt-data";
 import { debtAmounts, parseDebtQuery } from "@/lib/debts";
 import { paymentMethods } from "@/lib/finance";
-import { requireFinance } from "@/lib/finance-data";
+import { requireAccountant, requireFinance } from "@/lib/finance-data";
 import { excelMoney } from "@/lib/finance-excel";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { tableWorkbook } from "@/lib/table-export";
 
 export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.get("template") === "1") {
+    await requireAccountant();
+    return operationTemplate(request, "debts", await getLocale());
+  }
   await requireFinance();
   const t = messages[await getLocale()];
   const query = parseDebtQuery(Object.fromEntries(new URL(request.url).searchParams));
