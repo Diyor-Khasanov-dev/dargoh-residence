@@ -1,7 +1,7 @@
 import { ExcelLink, TableChoices } from "@/app/ui/table-controls";
 import { tableOrder, tableUrl } from "@/lib/table-query";
 import { randomUUID } from "node:crypto";
-import { ChevronRight, Factory, PackageOpen, Plus } from "lucide-react";
+import { ChevronRight, Factory, PackageOpen, PackagePlus, Plus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { approvalStatus } from "@/lib/approval-data";
@@ -9,13 +9,15 @@ import { getFactories } from "@/lib/warehouse-factories";
 import { ApprovalGate } from "../approvals/approval-gate";
 import { FactoryForm } from "./factory-form";
 import { RouteDialog } from "@/app/ui/route-dialog";
+import { financeMoney } from "@/lib/finance";
+import { inventoryUnitColumns, inventoryUnitValues } from "@/lib/warehouse-inventory";
 import { getLocale } from "@/lib/locale";
 import { formatQuantity } from "@/lib/quantity";
 import { messages } from "@/lib/messages";
-import { getProducts, requireWarehouseAccess, warehouseRows } from "@/lib/warehouse-data";
+import { getProducts, getWarehouseInventory, requireWarehouseAccess, warehouseRows } from "@/lib/warehouse-data";
 import { canViewWarehouseOverview, factoryUrl, productUrl, stockStatus, warehouseOverviewPath, warehousePath, warehouseOrders, warehouseView } from "@/lib/warehouse";
 import { WarehouseLedger } from "./ledger";
-import { MovementForm } from "./forms";
+import { MovementForm, OpeningStockForm } from "./forms";
 
 export async function generateMetadata() {
   return { title: messages[await getLocale()].warehouse };
@@ -35,7 +37,7 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
   if (params.factory !== undefined && !factory) notFound();
   const factoryId = factory?._id;
   const ledger = session.role === "accountant";
-  const products = ledger ? [] : await getProducts(factoryId ?? (view ? undefined : null), true);
+  const products = ledger ? [] : await getWarehouseInventory(factoryId ?? (view ? undefined : null));
   const factoryOperation = params.operation === "factory-new" && !factory && !view ? "create"
     : params.operation === "factory-edit" && factory ? "edit"
       : params.operation === "factory-delete" && factory && !products.length ? "delete" : null;
@@ -47,7 +49,10 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
   const visible = warehouseRows(products, numberLocale, view, order);
   const pendingCount = director && !factory && !view ? (await getProducts()).filter(({ threshold }) => threshold === undefined).length : 0;
   const explanations = { products: t.productsExplanation, lowStock: t.lowExplanation, outOfStock: t.outExplanation, minimumPending: t.minimumPendingDescription };
-  const columns = ["№", t.productName, t.receipt, t.issue, t.balance, t.lowThreshold, t.status];
+  const columns = ["№", t.productName, t.receipt, t.issue, t.lowThreshold, t.status];
+  const unitColumns = inventoryUnitColumns(locale);
+  const money = financeMoney(numberLocale);
+  const canAddOpening = canEdit && !view;
 
   return (
     <section aria-labelledby="warehouse-heading">
@@ -64,7 +69,11 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
           </Link>}
           {view && <Link href={tableUrl(warehousePath, { order })} className="button-link button-secondary">{t.warehouse}</Link>}
           {canSeeOverview && <Link href={warehouseOverviewPath} className="button-link button-secondary">{t.warehouseOverview}</Link>}
-          {canEdit && !factory && !view && <Link id="factory-create" href={tableUrl(warehousePath, { order, operation: "factory-new" })} scroll={false} className="button-link button-primary">
+          {canAddOpening && <Link id="opening-stock-create" href={tableUrl(warehousePath, { factory: factoryId, order, operation: "opening-stock" })} scroll={false}
+            className={`button-link ${factory ? "button-secondary" : "button-primary"}`}>
+            <PackagePlus size={17} aria-hidden="true" />{t.addOpeningStock}
+          </Link>}
+          {canEdit && !factory && !view && <Link id="factory-create" href={tableUrl(warehousePath, { order, operation: "factory-new" })} scroll={false} className="button-link button-secondary">
             <Plus size={17} aria-hidden="true" />{t.addFactory}
           </Link>}
           {canEdit && factory && <Link id="factory-edit" href={tableUrl(warehousePath, { factory: factoryId, order, operation: "factory-edit" })} scroll={false} className="button-link button-secondary">{t.editFactory}</Link>}
@@ -90,38 +99,64 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
         label: t[value], href: tableUrl(warehousePath, { factory: factoryId, view, order: value }), active: (order ?? "name") === value,
       }))} />
       {visible.length ? (
-        <div className="records-table-wrap" role="region" aria-label={t.warehouse} tabIndex={0}>
-          <table className="records-table" role="table">
-            <thead role="rowgroup"><tr role="row">{columns.map((column) => <th key={column} scope="col" role="columnheader">{column}</th>)}</tr></thead>
-            <tbody role="rowgroup">
-              {visible.map((product, index) => {
-                const status = stockStatus(product);
-                const unit = product.unit ?? "pieces";
-                const quantity = (value: number) => `${formatQuantity(value, unit, numberLocale)} ${t[unit]}`;
-                return (
-                  <tr key={product._id} role="row">
-                    <td role="cell" className="ledger-number"><span className="record-mobile-label" aria-hidden="true">№</span>{index + 1}</td>
-                    <th scope="row" role="rowheader"><Link href={productUrl(product._id)} className="worker-name-link">
-                      <span className="worker-name">{product.name}</span><ChevronRight size={15} aria-hidden="true" />
-                    </Link>{!factory && view && product.factoryId && <small className="field-help finance-entry-rate">{factoryNames.get(product.factoryId)}</small>}</th>
-                    <td role="cell" className="ledger-amount"><span className="record-mobile-label" aria-hidden="true">{t.receipt}</span>{quantity(product.received ?? 0)}</td>
-                    <td role="cell" className="ledger-amount"><span className="record-mobile-label" aria-hidden="true">{t.issue}</span>{quantity(product.issued ?? 0)}</td>
-                    <td role="cell" className="ledger-amount"><span className="record-mobile-label" aria-hidden="true">{t.balance}</span>{quantity(product.quantity)}</td>
-                    <td role="cell">
-                      <span className="record-mobile-label" aria-hidden="true">{t.lowThreshold}</span>
-                      {product.threshold === undefined
-                        ? director ? <Link className="text-link" href={productUrl(product._id, "minimum")}>{t.setMinimum}</Link> : t.minimumPending
-                        : `${formatQuantity(product.threshold, product.unit ?? "pieces", numberLocale)} ${t[product.unit ?? "pieces"]}`}
-                    </td>
-                    <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span><span className="worker-status" data-status={status}>{t[status]}</span></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <p className="field-help inventory-price-help" id="inventory-price-help">{t.stockPriceHelp}</p>
+          <div className="records-table-wrap" role="region" aria-label={t.warehouse} aria-describedby="inventory-price-help" tabIndex={0}>
+            <table className="records-table inventory-table" role="table">
+              <thead role="rowgroup"><tr role="row">
+                {columns.map(column => <th key={column} scope="col" role="columnheader">{column}</th>)}
+                {unitColumns.map(({ headers }) => headers.map((header, index) =>
+                  <th key={header} scope="col" role="columnheader" className="inventory-measure" data-unit-start={index === 0}>{header}</th>))}
+              </tr></thead>
+              <tbody role="rowgroup">
+                {visible.map((product, index) => {
+                  const status = stockStatus(product);
+                  const values = inventoryUnitValues(product);
+                  const unit = product.unit ?? "pieces";
+                  const quantity = (value: number) => `${formatQuantity(value, unit, numberLocale)} ${t[unit]}`;
+                  return (
+                    <tr key={product._id} role="row">
+                      <td role="cell" className="ledger-number"><span className="record-mobile-label" aria-hidden="true">№</span>{index + 1}</td>
+                      <th scope="row" role="rowheader"><Link href={productUrl(product._id)} className="worker-name-link">
+                        <span className="worker-name">{product.name}</span><ChevronRight size={15} aria-hidden="true" />
+                      </Link>{!factory && view && product.factoryId && <small className="field-help finance-entry-rate">{factoryNames.get(product.factoryId)}</small>}</th>
+                      <td role="cell" className="ledger-amount"><span className="record-mobile-label" aria-hidden="true">{t.receipt}</span>{quantity(product.received ?? 0)}</td>
+                      <td role="cell" className="ledger-amount"><span className="record-mobile-label" aria-hidden="true">{t.issue}</span>{quantity(product.issued ?? 0)}</td>
+                      <td role="cell">
+                        <span className="record-mobile-label" aria-hidden="true">{t.lowThreshold}</span>
+                        {product.threshold === undefined
+                          ? director ? <Link className="text-link" href={productUrl(product._id, "minimum")}>{t.setMinimum}</Link> : t.minimumPending
+                          : `${formatQuantity(product.threshold, product.unit ?? "pieces", numberLocale)} ${t[product.unit ?? "pieces"]}`}
+                      </td>
+                      <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span><span className="worker-status" data-status={status}>{t[status]}</span></td>
+                      {unitColumns.map(({ unit, headers }) => {
+                        const active = unit === values.unit;
+                        const cells = active ? [
+                          formatQuantity(product.quantity, unit, numberLocale),
+                          values.uzs === null ? null : money(values.uzs),
+                          values.usd === null ? null : money(values.usd, "USD"),
+                        ] : [];
+                        return headers.map((header, index) => <td key={header} role="cell" className="ledger-amount inventory-measure"
+                          data-unit-start={index === 0} data-empty={!active}>
+                          {active && <span className="record-mobile-label" aria-hidden="true">{header}</span>}
+                          {cells[index]}
+                        </td>);
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : <div className="workers-empty"><span className="workers-empty-icon"><PackageOpen aria-hidden="true" /></span><p>{view ? t.warehouseNoMatches : t.warehouseEmpty}</p></div>}
       </>}
+      {canAddOpening && params.operation === "opening-stock" && (
+        <RouteDialog title={t.addOpeningStock} closeLabel={t.close} closeUrl={url} queryParam="operation"
+          triggerId="opening-stock-create" fallbackTriggerId="warehouse-heading">
+          <OpeningStockForm id={randomUUID()} factoryId={factoryId} locale={locale} closeUrl={url} />
+        </RouteDialog>
+      )}
       {canEdit && (params.operation === "new" || params.item === "new") && (
         <RouteDialog title={t.addMovement} closeLabel={t.close} closeUrl={url} queryParam="operation" triggerId="movement-create" fallbackTriggerId="movement-create">
           <MovementForm id={randomUUID()} factoryId={factoryId} locale={locale} closeUrl={url} suggestedProducts={products.filter(item => item.factoryId === factoryId).map(({ name, unit }) => ({ name, unit }))} />
