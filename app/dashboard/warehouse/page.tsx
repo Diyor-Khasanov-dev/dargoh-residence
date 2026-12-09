@@ -11,6 +11,7 @@ import { FactoryForm } from "./factory-form";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import { financeMoney } from "@/lib/finance";
 import { inventoryUnitColumns, inventoryUnitValues } from "@/lib/warehouse-inventory";
+import { canViewSupplyMoney } from "@/lib/supply";
 import { getLocale } from "@/lib/locale";
 import { formatQuantity } from "@/lib/quantity";
 import { messages } from "@/lib/messages";
@@ -36,8 +37,9 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
   const factory = factories.find(item => item._id === params.factory);
   if (params.factory !== undefined && !factory) notFound();
   const factoryId = factory?._id;
+  const showMoney = canViewSupplyMoney(session.role);
   const ledger = session.role === "accountant";
-  const products = ledger ? [] : await getWarehouseInventory(factoryId ?? (view ? undefined : null));
+  const products = ledger ? [] : await getWarehouseInventory(factoryId ?? (view ? undefined : null), showMoney);
   const factoryOperation = params.operation === "factory-new" && !factory && !view ? "create"
     : params.operation === "factory-edit" && factory ? "edit"
       : params.operation === "factory-delete" && factory && !products.length ? "delete" : null;
@@ -50,7 +52,7 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
   const pendingCount = director && !factory && !view ? (await getProducts()).filter(({ threshold }) => threshold === undefined).length : 0;
   const explanations = { products: t.productsExplanation, lowStock: t.lowExplanation, outOfStock: t.outExplanation, minimumPending: t.minimumPendingDescription };
   const columns = ["№", t.productName, t.receipt, t.issue, t.lowThreshold, t.status];
-  const unitColumns = inventoryUnitColumns(locale);
+  const unitColumns = inventoryUnitColumns(locale, showMoney);
   const money = financeMoney(numberLocale);
   const canAddOpening = canEdit && !view;
 
@@ -100,8 +102,8 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
       }))} />
       {visible.length ? (
         <>
-          <p className="field-help inventory-price-help" id="inventory-price-help">{t.stockPriceHelp}</p>
-          <div className="records-table-wrap" role="region" aria-label={t.warehouse} aria-describedby="inventory-price-help" tabIndex={0}>
+          {showMoney && <p className="field-help inventory-price-help" id="inventory-price-help">{t.stockPriceHelp}</p>}
+          <div className="records-table-wrap" role="region" aria-label={t.warehouse} aria-describedby={showMoney ? "inventory-price-help" : undefined} tabIndex={0}>
             <table className="records-table inventory-table" role="table">
               <thead role="rowgroup"><tr role="row">
                 {columns.map(column => <th key={column} scope="col" role="columnheader">{column}</th>)}

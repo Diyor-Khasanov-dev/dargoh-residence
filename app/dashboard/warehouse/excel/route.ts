@@ -1,5 +1,6 @@
 import { excelMoney } from "@/lib/finance-excel";
 import { inventoryUnitColumns, inventoryUnitValues } from "@/lib/warehouse-inventory";
+import { canViewSupplyMoney } from "@/lib/supply";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { unitScale } from "@/lib/quantity";
@@ -34,11 +35,12 @@ export async function GET(request: Request) {
         ...transportFields.map(key => row.movement.transport?.[key]), t[row.movement.opening ? "openingStock" : row.movement.kind]];
     }));
   }
-  const products = await getWarehouseInventory(factory ?? (params.get("stock") === "unassigned" ? null : undefined));
+  const showMoney = canViewSupplyMoney(actor.role);
+  const products = await getWarehouseInventory(factory ?? (params.get("stock") === "unassigned" ? null : undefined), showMoney);
   const view = warehouseView(actor.role, params.get("view"));
   const order = tableOrder(warehouseOrders, params.get("order"));
   const entries = warehouseRows(products, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", view, order);
-  const unitColumns = inventoryUnitColumns(locale);
+  const unitColumns = inventoryUnitColumns(locale, showMoney);
   return tableWorkbook(request, "dargoh-warehouse", t.warehouse, [
     { header: "№", width: 8 }, { header: t.productName, width: 36 },
     ...[t.receipt, t.issue, t.balance].map(header => ({ header, width: 18 })),
@@ -51,8 +53,8 @@ export async function GET(request: Request) {
       product.threshold === undefined ? null : product.threshold / scale, t[unit], t[stockStatus(product)],
       product.factoryId ? names.get(product.factoryId) ?? "" : t.unassignedStock,
       ...unitColumns.flatMap(column => column.unit === unit
-        ? [quantity, uzs === null ? null : excelMoney(uzs), usd === null ? null : excelMoney(usd)]
-        : [null, null, null]),
+        ? [quantity, ...(showMoney ? [uzs === null ? null : excelMoney(uzs), usd === null ? null : excelMoney(usd)] : [])]
+        : column.headers.map(() => null)),
     ];
   }));
 }

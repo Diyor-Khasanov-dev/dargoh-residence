@@ -59,7 +59,8 @@ export type WarehouseInventoryRow = ProductSummary & {
   purchasedQuantity?: number;
 };
 
-export function getWarehouseInventory(factoryId?: string | null) {
+export function getWarehouseInventory(factoryId: string | null | undefined, showMoney: boolean) {
+  if (!showMoney) return getProducts(factoryId, true);
   return warehouseProducts().aggregate<WarehouseInventoryRow>([
     { $match: inventoryFilter(factoryId) },
     { $project: { ...inventoryFields, lastPurchase: {

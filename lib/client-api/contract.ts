@@ -5,6 +5,7 @@ export const accountants = ["accountant"] as const;
 export const warehousemen = ["warehouseman"] as const;
 export const suppliers = ["supplier"] as const;
 export const financeRoles = ["director", "accountant"] as const;
+export const supplyMoneyRoles = [...financeRoles, ...suppliers] as const;
 export const stockRoles = ["director", "accountant", "warehouseman"] as const;
 export const staff = ["director", "accountant", "warehouseman", "supplier"] as const;
 

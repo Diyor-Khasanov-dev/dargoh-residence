@@ -17,14 +17,15 @@ import { approvals } from "../approval-data";
 import { authCollections } from "../database";
 import { activeDebt, creditorAccount, creditorPayments, findDebtPayments, debts, findDebts, listCreditors, type DebtRecord } from "../debt-data";
 import { debtAmounts, parseDebtQuery } from "../debts";
-import { financePeriodBounds, parseFinanceQuery, toUzsMinorUnits } from "../finance";
+import { financePeriodBounds, parseFinanceQuery } from "../finance";
 import { financeTotals, findFinance, getLegacyUsdRate, listFinanceLedger } from "../finance-data";
 import { findPayments, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
 import { findRequest, findRequests, pendingRequest, warehouseRequests } from "../request-data";
 import { availableWarehousemen, findSupply, supplierOverview, supplyExpenses, visibleSupply } from "../supply-data";
+import { supplyReportAmounts } from "../supply-report";
 import { supplySettlements } from "../supply-settlements";
-import { supplyQuery, supplyAmount, supplyMeasurements, type SupplyExpense } from "../supply";
+import { canViewSupplyMoney, supplyQuery, supplyAmount, supplyMeasurements, type SupplyExpense } from "../supply";
 import { tableOrder } from "../table-query";
 import { factories } from "../warehouse-factories";
 import { getMovementCounts, getProduct, getProducts, warehouseLedger, warehouseRows } from "../warehouse-data";
@@ -32,7 +33,7 @@ import { isWarehouseId, movementQuery, stockStatus, visibleMovements, warehouseO
 import { requestOrders } from "../warehouse-requests";
 import { findWorker, findWorkers } from "../worker-data";
 import { employmentToday, parseWorkerQuery, workerStatus } from "../workers";
-import { accountants, ApiError, directors, financeRoles, requireRole, staff, stockRoles, suppliers, warehousemen, type ApiInput, type Endpoint } from "./contract";
+import { accountants, ApiError, directors, financeRoles, requireRole, staff, stockRoles, suppliers, supplyMoneyRoles, warehousemen, type ApiInput, type Endpoint } from "./contract";
 
 const pageSize = 30;
 function pageNumber(query: ApiInput["query"]) {
@@ -62,13 +63,22 @@ function debtInfo(debt: DebtRecord) {
   return { ...debt, amount, paid, ...debtAmounts(amount, paid) };
 }
 
-function supplyInfo(item: SupplyExpense, debt?: { amount: bigint; paid: bigint; methods: readonly string[] }) {
-  const { invoice: attachment, ...record } = item;
-  const total = supplyAmount(item);
-  return { ...record, currency: item.currency ?? "UZS", verified: Boolean(item.verifiedAt), total, measurements: supplyMeasurements(item),
-    debt: debt ? { ...debt, balance: debt.amount - debt.paid } : null,
-    totalUzs: item.usdRate ? toUzsMinorUnits(total, item.usdRate) : total,
-    invoiceUrl: attachment ? `/api/v1/supply/invoice?id=${encodeURIComponent(item._id)}` : null };
+function supplyInfo(item: SupplyExpense, showMoney: boolean, debt?: { amount: bigint; paid: bigint; methods: readonly string[] }) {
+  const operations = {
+    _id: item._id, number: item.number, supplierId: item.supplierId, date: item.date, product: item.product,
+    quantity: item.quantity, unit: item.unit, transport: item.transport, conversionUnit: item.conversionUnit,
+    factor: item.factor, note: item.note, from: item.from, recipientId: item.recipientId, recipientName: item.recipientName,
+    revision: item.revision, createdAt: item.createdAt, updatedAt: item.updatedAt, verifiedAt: item.verifiedAt,
+    confirmationRequired: item.confirmationRequired, stockProductId: item.stockProductId, requestId: item.requestId,
+    verified: Boolean(item.verifiedAt), measurements: supplyMeasurements(item), hasInvoice: Boolean(item.invoice),
+  };
+  if (!showMoney) return operations;
+  return {
+    ...operations, currency: item.currency ?? "UZS", usdRate: item.usdRate,
+    price: item.price, totalAmount: item.totalAmount, total: supplyAmount(item), totalUzs: supplyReportAmounts(item).uzs,
+    debtId: item.debtId, debt: debt ? { amount: debt.amount, paid: debt.paid, methods: debt.methods, balance: debt.amount - debt.paid } : null,
+    invoiceUrl: item.invoice ? `/api/v1/supply/invoice?id=${encodeURIComponent(item._id)}` : null,
+  };
 }
 
 function read(path: string, roles: Endpoint["roles"], description: string, run: Endpoint["run"], example?: string): Endpoint {
@@ -182,13 +192,14 @@ export const reads: readonly Endpoint[] = [
       const page = pageNumber(query);
       return pageOf(await cursorPage(findRequests(account.role, tableOrder(requestOrders, query.order)), page), page);
     }, "?order=newest&page=1"),
-  read("supply", staff, "Read visible supplies with total and invoice URL. Scope is own supplies for suppliers and assigned supplies for warehousemen. Search seller or product with q. Filter by status or order. Pass id for one supply.",
+  read("supply", staff, "Read visible supplies. Prices, totals, payments, and invoice URLs are available to financial viewers. Scope is own supplies for suppliers and assigned supplies for warehousemen. Search seller or product with q. Filter by status or order. Pass id for one supply.",
     async ({ query, account }) => {
       const page = pageNumber(query);
       const items = query.id ? [nonNull(await supplyExpenses().findOne({ ...visibleSupply(account), _id: recordId(query) }))]
         : await cursorPage(findSupply(account, supplyQuery(query)), page);
-      const settlements = await supplySettlements(account.role !== "warehouseman" ? items.flatMap(item => item.debtId ? [item.debtId] : []) : []);
-      const visible = items.map(item => supplyInfo(item, item.debtId ? settlements.get(item.debtId) : undefined));
+      const showMoney = canViewSupplyMoney(account.role);
+      const settlements = await supplySettlements(showMoney ? items.flatMap(item => item.debtId ? [item.debtId] : []) : []);
+      const visible = items.map(item => supplyInfo(item, showMoney, item.debtId ? settlements.get(item.debtId) : undefined));
       return query.id ? visible[0] : pageOf(visible, page);
     }, "?status=unverified&order=newest"),
   read("supply/summary", suppliers, "Get your pending and verified supply counts and five recent records.",
@@ -199,7 +210,7 @@ export const reads: readonly Endpoint[] = [
       const cursor = authCollections().accounts.find(availableWarehousemen(), { projection: { fullName: 1 } }).sort({ fullName: 1, _id: 1 });
       return pageOf(await cursorPage(cursor, page), page);
     }),
-  read("supply/invoice", staff, "Stream an authorized private invoice as JPEG, PNG or WebP. Pass the supply id. A missing record is 404 and a storage failure is 502.",
+  read("supply/invoice", supplyMoneyRoles, "Stream an authorized private invoice as JPEG, PNG or WebP. Pass the supply id. A missing record is 404 and a storage failure is 502.",
     ({ request, query }) => invoice(request, { params: Promise.resolve({ id: recordId(query) }) }), "?id=<supply-uuid>"),
   read("workers", directors, "List workers by q, role, status, order and page. Pass id for one worker. Passwords are never returned.",
     async ({ query }) => {
