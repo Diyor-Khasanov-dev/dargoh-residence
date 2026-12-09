@@ -970,10 +970,6 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
 .invoice-image-stage[data-zoom="true"] img { width: 175%; max-width: none; max-height: none; }
 .invoice-image-stage[aria-busy="true"] img { visibility: hidden; max-height: 0; }
 .invoice-image-stage .form-error { display: flex; align-items: center; gap: .5rem; }
-.invoice-verification { padding: 0 .85rem .85rem; }
-.invoice-verification dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: .5rem 1rem; }
-.invoice-verification dl div { min-width: 0; overflow-wrap: anywhere; }
-.invoice-verification dt { color: var(--muted); font-size: .82rem; }
 
 .topbar-notifications { position: relative; }
 .topbar-notifications .approval-badge { position: absolute; inset: -.25rem -.25rem auto auto; line-height: 1.3; }
@@ -1266,7 +1262,7 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 
 @container dashboard (width >= 49rem) {
   .supply-table th, .supply-table td { padding-inline: clamp(.6rem, 1.1cqi, 1rem); }
-  .supply-table td.supply-amount, .supply-table th:nth-child(4) { text-align: end; }
+  .supply-table .supply-amount { text-align: end; }
   .supply-table td.supply-row-actions { width: 1%; }
   .supply-row-actions > div { display: grid; justify-items: start; }
 }
@@ -1320,3 +1316,10 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 .supply-request-queue li { border-top: 1px solid var(--line-soft); padding-block: .55rem; }
 .supply-request-queue li div { display: grid; gap: .15rem; overflow-wrap: anywhere; }
 .supply-request-queue li:last-child { padding-bottom: 0; }
+
+.supply-measurements { margin: 0 1rem 1rem; overflow-x: auto; border: 1px solid var(--line-soft); border-radius: .55rem; }
+.supply-measurements table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.supply-measurements thead { background: var(--surface-muted); color: var(--muted); }
+.supply-measurements th, .supply-measurements td { padding: .5rem .6rem; text-align: end; }
+.supply-measurements th:first-child { text-align: start; }
+.supply-measurements tbody tr + tr { border-top: 1px solid var(--line-soft); }

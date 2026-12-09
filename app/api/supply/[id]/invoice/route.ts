@@ -1,5 +1,5 @@
 import { getSession } from "@/lib/session";
-import { canViewSupply, invoiceTypes } from "@/lib/supply";
+import { canViewSupplyMoney, invoiceTypes } from "@/lib/supply";
 import { supplyExpenses, visibleSupply } from "@/lib/supply-data";
 import { fetchInvoice } from "@/lib/supply-invoices";
 import { isWarehouseId } from "@/lib/warehouse";
@@ -9,7 +9,7 @@ const privateHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-O
 export async function GET(_request: Request, { params }: RouteContext<"/api/supply/[id]/invoice">) {
   const { id } = await params;
   const actor = await getSession();
-  if (!actor || !canViewSupply(actor.role) || !isWarehouseId(id)) {
+  if (!actor || !canViewSupplyMoney(actor.role) || !isWarehouseId(id)) {
     return new Response(null, { status: 404, headers: privateHeaders });
   }
 

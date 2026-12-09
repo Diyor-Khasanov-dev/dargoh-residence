@@ -1,16 +1,11 @@
 "use client";
 
 import { FileImage, X, ZoomIn, ZoomOut } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState } from "react";
 import { messages, type Locale } from "@/lib/messages";
 
-export function InvoiceViewer({ id, revision, number, locale, details, verification }: {
-  id: string;
-  revision: number;
-  number: number;
-  locale: Locale;
-  details: { label: string; value: string }[];
-  verification?: ReactNode;
+export function InvoiceViewer({ id, revision, number, locale }: {
+  id: string; revision: number; number: number; locale: Locale;
 }) {
   const t = messages[locale];
   const heading = useId();
@@ -65,10 +60,6 @@ export function InvoiceViewer({ id, revision, number, locale, details, verificat
               <img src={url} alt={title} onLoad={() => setImage("ready")} onError={() => setImage("error")} />
             )}
           </div>
-          {verification && <div className="invoice-verification">
-            <dl>{details.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-            {image === "ready" && verification}
-          </div>}
         </div>}
       </dialog>
     </>

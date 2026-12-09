@@ -15,6 +15,10 @@ export function canViewSupply(role: Role) {
   return role === "director" || role === "accountant" || role === "warehouseman" || role === "supplier";
 }
 
+export function canViewSupplyMoney(role: Role) {
+  return role === "director" || role === "accountant" || role === "supplier";
+}
+
 export function supplyUrl(page: number, operation?: string) {
   const params = new URLSearchParams();
   if (page > 1) params.set("page", String(page));

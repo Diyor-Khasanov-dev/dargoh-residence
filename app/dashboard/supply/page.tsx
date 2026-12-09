@@ -14,9 +14,11 @@ import { approvalStatus } from "@/lib/approval-data";
 import { authCollections } from "@/lib/database";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
-import { formatQuantity, units } from "@/lib/quantity";
+import { formatQuantity } from "@/lib/quantity";
 import { availableWarehousemen, findSupply, requireSupplyAccess, supplyExpenses, visibleSupply } from "@/lib/supply-data";
-import { supplyAmount, supplyMeasurements, supplyMoney, supplyOrders, supplyPath, supplyQuery, supplyStatuses } from "@/lib/supply";
+import { canViewSupplyMoney, supplyOrders, supplyPath, supplyQuery, supplyStatuses } from "@/lib/supply";
+import { financeMoney } from "@/lib/finance";
+import { supplyReportRow } from "@/lib/supply-report";
 import { getSupplyStockUnits } from "@/lib/warehouse-data";
 import { creditorUrl } from "@/lib/debts";
 import { supplySettlements } from "@/lib/supply-settlements";
@@ -79,41 +81,37 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
     fullName ? [{ value: _id, label: fullName }] : []);
   const numberLocale = locale === "ru" ? "ru-RU" : "uz-Latn-UZ";
   const dateFormat = new Intl.DateTimeFormat(numberLocale, { dateStyle: "medium", timeZone: "UTC" });
-  const canSeeDebt = actor.role !== "warehouseman";
+  const showMoney = canViewSupplyMoney(actor.role);
+  const money = financeMoney(numberLocale);
   const settlementIds = [...visible, ...(selected ? [selected] : [])].flatMap(entry => entry.debtId ? [entry.debtId] : []);
-  const settlements = await supplySettlements(canSeeDebt ? [...new Set(settlementIds)] : []);
+  const settlements = await supplySettlements(showMoney ? [...new Set(settlementIds)] : []);
   function describe(entry: (typeof entries)[number]) {
-    const measurements = supplyMeasurements(entry);
-    const quantities = units.flatMap(unit => {
-      const quantity = measurements[unit];
-      return quantity === undefined ? [] : [`${formatQuantity(quantity, unit, numberLocale)} ${t[unit]}`];
-    });
+    const { amounts, measurements } = supplyReportRow(entry, showMoney);
+    const quantities = measurements.flatMap(({ unit, quantity }) =>
+      quantity === null ? [] : [`${formatQuantity(quantity, unit, numberLocale)} ${t[unit]}`]);
     const debt = entry.debtId ? settlements.get(entry.debtId) : undefined;
     const status = entry.verifiedAt ? "verified" : "unverified";
-    return {
-      quantities, debt, status, statusLabel: t[status],
-      date: dateFormat.format(new Date(entry.date)),
-      total: supplyMoney(supplyAmount(entry), numberLocale, entry.currency),
-      paid: debt ? supplyMoney(debt.paid, numberLocale) : "—",
-      balance: debt ? supplyMoney(debt.amount - debt.paid, numberLocale) : "—",
-      methods: debt?.methods.map(method => t[method]).join(", ") || "—",
-    };
+    return { amounts, measurements, quantities, debt, status, statusLabel: t[status], date: dateFormat.format(new Date(entry.date)) };
   }
   function details(entry: (typeof entries)[number], display: ReturnType<typeof describe>) {
+    const { amounts, debt } = display;
     return [
       { label: t.date, value: display.date }, { label: t.status, value: display.statusLabel },
-      { label: t.quantity, value: display.quantities.join(" / ") }, { label: t.supplyTotal, value: display.total },
       { label: t.supplyFrom, value: entry.from }, { label: t.supplyRecipient, value: entry.recipientName },
-      ...transportFields.flatMap(key => {
-        const value = entry.transport?.[key];
-        return value ? [{ label: t[key], value }] : [];
-      }),
-      ...(entry.note ? [{ label: t.requestNote, value: entry.note }] : []),
-      ...(display.debt ? [{ label: t.paymentMethod, value: display.methods }, { label: t.legacyDebtPaid, value: display.paid }, { label: t.legacyDebtBalance, value: display.balance }] : []),
+      ...transportFields.map(key => ({ label: t[key], value: entry.transport?.[key] || "—" })),
+      { label: t.requestNote, value: entry.note || "—" },
+      ...(amounts ? [
+        { label: `${t.supplyTotal} (UZS)`, value: money(amounts.uzs) },
+        { label: `${t.supplyTotal} (USD)`, value: money(amounts.usd, "USD") },
+        { label: t.paymentMethod, value: debt?.methods.map(method => t[method]).join(", ") || "—" },
+        { label: `${t.legacyDebtPaid} (UZS)`, value: money(debt?.paid ?? null) },
+        { label: `${t.legacyDebtBalance} (UZS)`, value: money(debt ? debt.amount - debt.paid : null) },
+      ] : []),
+      { label: t.supplyInvoice, value: entry.invoice ? t.invoiceAttached : t.supplyInvoiceUnavailable },
     ];
   }
   const selectedDisplay = selected && describe(selected);
-  const labels = [t.purchaseProduct, t.supplyParties, t.quantity, t.supplyTotal, t.status, t.supplyActions];
+  const labels = [t.purchaseProduct, t.supplyParties, t.quantity, ...(showMoney ? [t.supplyTotal] : []), t.status, t.supplyActions];
 
   return (
     <section aria-labelledby="supply-heading">
@@ -163,7 +161,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
       {entries.length ? (
         <div className="records-table-wrap" role="region" aria-label={t.supply} tabIndex={0}>
           <table className="records-table supply-table" role="table">
-            <thead role="rowgroup"><tr role="row">{labels.map((label) => <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
+            <thead role="rowgroup"><tr role="row">{labels.map((label) => <th key={label} scope="col" role="columnheader" className={label === t.supplyTotal ? "supply-amount" : undefined}>{label}</th>)}</tr></thead>
             <tbody role="rowgroup">{visible.map(entry => {
               const display = describe(entry);
               const accountUrl = (actor.role === "accountant" || actor.role === "director") && display.debt
@@ -186,18 +184,20 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
                     <span className="record-mobile-label" aria-hidden="true">{t.quantity}</span>
                     <div>{display.quantities.map(value => <span key={value}>{value}</span>)}</div>
                   </td>
-                  <td role="cell" className="supply-amount">
+                  {display.amounts && <td role="cell" className="supply-amount">
                     <span className="record-mobile-label" aria-hidden="true">{t.supplyTotal}</span>
-                    <strong>{display.total}</strong>
-                  </td>
+                    <strong>{money(display.amounts.uzs)}</strong>
+                    {display.amounts.usd !== null && <small>{money(display.amounts.usd, "USD")}</small>}
+                  </td>}
                   <td role="cell" className="supply-status">
                     <span className="record-mobile-label" aria-hidden="true">{t.status}</span>
                     <span className="worker-status" data-status={display.status}>{display.statusLabel}</span>
                   </td>
                   <td role="cell" className="supply-row-actions">
                     <div>
-                      {entry.invoice && <InvoiceViewer key={entry.revision} id={entry._id} revision={entry.revision} number={entry.number} locale={locale}
-                        details={details(entry, display)} verification={verification(entry)} />}
+                      {entry.invoice && (showMoney
+                        ? <InvoiceViewer key={entry.revision} id={entry._id} revision={entry.revision} number={entry.number} locale={locale} />
+                        : <span className="field-help">{t.supplyInvoice} · {t.invoiceAttached}</span>)}
                       {accountUrl && <Link className="button-link button-secondary supply-pay" href={accountUrl}>{t.creditorBalance}</Link>}
                       {needsConfirmation && <Link href={url(page, entry._id)} scroll={false} className="button-link button-primary">
                         {t.verifySupply}
@@ -242,6 +242,24 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
             <dl className="supply-detail-list">
               {details(selected, selectedDisplay).map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>
+            <div className="supply-measurements">
+              <table aria-label={t.quantity}>
+                <thead><tr>
+                  <th scope="col">{t.unit}</th>
+                  <th scope="col">{t.quantity}</th>
+                  {showMoney && (["USD", "UZS"] as const).map(currency =>
+                    <th scope="col" key={currency}>{t.supplyUnitPrice} ({currency})</th>)}
+                </tr></thead>
+                <tbody>{selectedDisplay.measurements.map(({ unit, quantity, usd, uzs }) => <tr key={unit}>
+                  <th scope="row">{t[unit]}</th>
+                  <td>{quantity === null ? "—" : formatQuantity(quantity, unit, numberLocale)}</td>
+                  {showMoney && <><td>{money(usd, "USD")}</td><td>{money(uzs)}</td></>}
+                </tr>)}</tbody>
+              </table>
+            </div>
+            {showMoney && selected.invoice && <div className="account-actions">
+              <InvoiceViewer id={selected._id} revision={selected.revision} number={selected.number} locale={locale} />
+            </div>}
             {verification(selected)}
             {canEdit && <div className="account-actions">
               <Link href={url(page, `manage-${selected._id}`)} replace scroll={false} className="button-link button-secondary">{t.supplyManage}</Link>

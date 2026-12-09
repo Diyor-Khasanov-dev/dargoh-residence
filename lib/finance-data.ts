@@ -69,7 +69,7 @@ export async function getLegacyUsdRate() {
   return (await settings.findOne({ _id: "USD_UZS" }))?.rate ?? null;
 }
 
-function uzsAmount(legacyUsdRate: number | null) {
+export function financeUzsAmount(legacyUsdRate: number | null) {
   const rate = {
     $switch: {
       branches: [
@@ -108,7 +108,7 @@ function financeCursor(query: FinanceQuery, locale: string, legacyUsdRate: numbe
     const direction = query.sort === "largest" ? -1 : 1;
     return financeEntries().aggregate<FinanceRecord>([
       { $match: filter },
-      { $set: { sortAmount: uzsAmount(legacyUsdRate) } },
+      { $set: { sortAmount: financeUzsAmount(legacyUsdRate) } },
       { $set: { missingRate: { $eq: ["$sortAmount", null] } } },
       { $sort: { missingRate: 1, sortAmount: direction, date: -1, _id: -1 } },
       ...(size === undefined ? [] : [{ $skip: skip }, { $limit: size + 1 }]),
@@ -136,7 +136,7 @@ function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number
   const window = { documents: ["unbounded", "current"] };
   return financeEntries().aggregate<FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }>([
     { $match: financeFilter(query) },
-    { $set: { sortAmount: uzsAmount(legacyUsdRate) } },
+    { $set: { sortAmount: financeUzsAmount(legacyUsdRate) } },
     { $set: { missingRate: { $eq: ["$sortAmount", null] } } },
     { $setWindowFields: {
       sortBy: { date: 1, createdAt: 1, _id: 1 },
@@ -173,7 +173,7 @@ export async function financeTotals(bounds: { start: string; end: string } | nul
     _id: { kind: EntryKind; method: PaymentMethod }; total: Decimal128 | number; missingRates: number;
   }>([
     { $match: { ...financeVisible, ...(bounds ? { date: { $gte: bounds.start, $lt: bounds.end } } : {}) } },
-    { $set: { uzsAmount: uzsAmount(legacyUsdRate) } },
+    { $set: { uzsAmount: financeUzsAmount(legacyUsdRate) } },
     { $group: {
       _id: { kind: "$kind", method: "$method" },
       total: { $sum: "$uzsAmount" },
