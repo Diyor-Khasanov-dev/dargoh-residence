@@ -76,9 +76,9 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
         <div><h1 id="debts-heading" tabIndex={-1}>{account?.creditor ?? t.debts}</h1><p className="intro">{query.creditor ? t.creditorHistory : t.debtsDescription}</p></div>
         <div className="finance-toolbar">
           {query.creditor && <Link className="button-link button-secondary" href={debtsPath}>{t.creditors}</Link>}
-          {query.creditor && <a href={`${debtsPath}/excel${exportQuery ? `?${exportQuery}` : ""}`} className="button-link button-secondary">
+          <a href={`${debtsPath}/excel${exportQuery ? `?${exportQuery}` : ""}`} className="button-link button-secondary">
             <Download size={17} aria-hidden="true" />{t.excelExport}
-          </a>}
+          </a>
           {canEdit && <Link id="debt-import" href={debtUrl(query, "import")} scroll={false} className="button-link button-secondary">{t.excelImport}</Link>}
           {canEdit && account && <Link id="debt-pay" href={debtUrl(query, "pay")} scroll={false} className="button-link button-primary">
             <WalletCards size={17} aria-hidden="true" />{t.payCreditor}

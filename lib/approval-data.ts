@@ -10,6 +10,8 @@ export type Approval = ApprovalTarget & {
   actor: string;
   actorName: string;
   title: string;
+  reason?: string;
+  details?: { label: MessageKey; value: string }[];
   status: ApprovalStatus;
   requestedAt: Date;
   decidedAt?: Date;

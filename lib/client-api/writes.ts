@@ -46,7 +46,7 @@ async function submitApproval({ request, account }: ApiInput) {
   return requestApproval({
     id: data.id, revision: data.revision, operation: data.operation, scope: data.scope,
     ...(data.scope === "movement" ? { productId: data.productId } : {}),
-  } as ApprovalTarget);
+  } as ApprovalTarget, data.reason);
 }
 
 export const writes: readonly Endpoint[] = [
@@ -81,9 +81,9 @@ export const writes: readonly Endpoint[] = [
     JSON.stringify({ id, product: "Cement", unit: "kg", quantity: "25", note: "For repairs" }), f => saveRequest({}, f)),
   write("requests/decide", directors, "Approve or cancel a procurement request with its current revision. Only approved requests are visible to suppliers.", JSON.stringify({ id, revision: 0, status: "approved" }), f => decideRequest({}, f)),
   write("requests/delete", warehousemen, "Delete a warehouse request with approval.", reference, f => deleteRequest({}, f)),
-  write("supply/import", suppliers, "Import up to 25 supply rows using the localized template. Assign one warehouseman and attach the named invoice for every row. The workbook and invoices together may be up to 4 MiB.",
+  write("supply/import", suppliers, "Import up to 25 supply rows using the localized template. Assign one warehouseman and include a registration number on every row and attach any named invoice. The workbook and invoices together may be up to 4 MiB.",
     "multipart/form-data: workbook=@supply.xlsx, recipient=<worker-id>, invoices=@invoice-a.jpg, invoices=@invoice-b.png", f => importSupply({}, f), "supplyWorkbook"),
-  write("supply/save", suppliers, "Create a supplier purchase with amount as the UZS or USD total, and usdRate for USD. The assigned warehouseman must confirm before the seller receipt and debt are posted. Optional fields are registrationNumber, vehicleType, vehicleNumber, note, and conversionUnit with factor. Attach a JPEG, PNG or WebP up to 4 MiB. Send the assigned warehouseman's id as recipient. Include requestId to fulfill an approved request with its exact product, unit and quantity. Editing with revision requires approval and may keep the existing invoice.",
+  write("supply/save", suppliers, "Create a supplier purchase with amount as the UZS or USD total, and usdRate for USD. The assigned warehouseman must confirm before the seller receipt and debt are posted. Registration number is required. Vehicle details, note, conversion with factor, and a JPEG, PNG or WebP invoice up to 4 MiB are optional. Send the assigned warehouseman's id as recipient. Include requestId to fulfill an approved request with its exact product, unit and quantity. Editing with revision requires approval and may keep the existing invoice.",
     `multipart/form-data: id=${id}, date=${money.date}, product=Cement, unit=kg, quantity=25, amount=62500, currency=UZS, registrationNumber=00027, vehicleType=Truck, vehicleNumber=01 A 123 BC, from=Merchant, recipient=<worker-id>, invoice=@invoice.jpg`, f => saveSupply({}, f), "invoice"),
   write("supply/delete", suppliers, "Delete an owned supply with approval. A linked receipt is reversed if stock allows.", reference, f => deleteSupply({}, f)),
   write("supply/verify", warehousemen, "Confirm an assigned supply. New purchases post one seller receipt and one creditor debt atomically. Include conversionUnit and factor when required for stock.", reference, f => verifySupply({}, f)),
@@ -98,8 +98,8 @@ export const writes: readonly Endpoint[] = [
       if (value !== "" && (typeof value !== "string" || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) throw new ApiError(400, "checkFields");
       return updateProfile(value === "" ? null : Number(value), {}, f);
     }),
-  { method: "POST", path: "approvals/request", roles: staff, description: "Request permission for your role's edit or delete. Scope is finance, debt, supply, request, product, movement, factory, or futurePayment. For movement include productId and use the product revision.",
-    example: JSON.stringify({ scope: "finance", id, revision: 0, operation: "edit" }), run: submitApproval },
+  { method: "POST", path: "approvals/request", roles: staff, description: "Request permission for your role's edit or delete. Include a reason explaining why and, for edits, what you intend to change. Scope is finance, debt, supply, request, product, movement, factory, or futurePayment. For movement include productId and use the product revision.",
+    example: JSON.stringify({ scope: "finance", id, revision: 0, operation: "edit", reason: "Correct the invoice date" }), run: submitApproval },
   write("approvals/decide", directors, "Approve or reject a pending request. Use the opaque _id returned by the approvals list.",
     JSON.stringify({ id: "<approval-id>", decision: "approved" }), async f => {
       const key = f.get("id");

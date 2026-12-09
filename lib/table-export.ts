@@ -7,7 +7,7 @@ type Cell = string | number | boolean | null | undefined | { value: number; numF
 const white = "FFFFFFFF";
 const alternate = "FFFAF9F6";
 const ink = "FF252A34";
-const edge = { style: "thin", color: { argb: "FFD7D2C8" } } as const;
+const edge = { style: "thin", color: { argb: "FF8B8374" } } as const;
 const borders = { top: edge, right: edge, bottom: edge, left: edge };
 type Column = { header: string; width?: number; style?: Partial<ExcelJS.Style> };
 
@@ -64,6 +64,17 @@ export function tableWorkbook(request: Request, filename: string, title: string,
     header.commit();
     return sheet;
   };
+  function applyEditableBorders(sheet: ExcelJS.Worksheet) {
+    const header = groups.length ? 2 : 1;
+    const lastRow = Math.min(1_048_576, rowCount + 1024);
+    const lastColumn = sheet.getColumn(Math.min(16_384, columns.length + 32)).letter;
+    // Cover the table and nearby space for appends without formatting the entire worksheet.
+    sheet.addConditionalFormatting({
+      ref: `A${header}:${lastColumn}${lastRow}`,
+      rules: [{ type: "expression", priority: 1, formulae: [`AND($A${header}<>"",A$${header}<>"")`], style: { border: borders } }],
+    });
+  }
+
   const abort = () => output.destroy();
   request.signal.addEventListener("abort", abort, { once: true });
   output.once("close", () => request.signal.removeEventListener("abort", abort));
@@ -74,6 +85,7 @@ export function tableWorkbook(request: Request, filename: string, title: string,
       for await (const values of rows) {
         if (output.destroyed || request.signal.aborted) break;
         if (rowCount >= 1_048_560) {
+          applyEditableBorders(sheet);
           sheet.commit();
           sheet = newSheet();
         }
@@ -100,6 +112,7 @@ export function tableWorkbook(request: Request, filename: string, title: string,
           }
           row.commit();
         }
+        applyEditableBorders(sheet);
         await book.commit();
       }
     } catch (error) {

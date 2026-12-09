@@ -4,23 +4,18 @@ import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { unitScale, type Unit } from "@/lib/quantity";
 import { findSupply, requireSupplier, requireSupplyAccess } from "@/lib/supply-data";
-import { canViewSupplyMoney, supplyQuery, type SupplyExpense } from "@/lib/supply";
-import { supplyReportRow, supplyReportUnits } from "@/lib/supply-report";
-import { supplySettlements } from "@/lib/supply-settlements";
+import { canViewSupplyMoney, supplyQuery } from "@/lib/supply";
+import { supplyReportUnits } from "@/lib/supply-report";
+import { supplyReport } from "@/lib/supply-report-data";
 import { tableWorkbook } from "@/lib/table-export";
 import { transportFields } from "@/lib/warehouse";
 
-function money(value: bigint | null) {
-  return value === null ? null : excelMoney(value);
+function money(value: bigint | null, currency: "UZS" | "USD" = "UZS") {
+  return value === null ? null : excelMoney(value, currency);
 }
 
 function footerMoney(value: bigint | null) {
-  const amount = money(value);
-  return typeof amount === "number" ? { value: amount, numFmt: "#,##0.00" } : amount ?? "—";
-}
-
-function sum(current: bigint | null, next: bigint | null) {
-  return current === null || next === null ? null : current + next;
+  return money(value) ?? "—";
 }
 
 function excelQuantity(value: bigint, unit: Unit) {
@@ -40,52 +35,18 @@ export async function GET(request: Request) {
   const t = messages[await getLocale()];
   const entries = findSupply(actor, supplyQuery(Object.fromEntries(query)));
   const showMoney = canViewSupplyMoney(actor.role);
-  const totalQuantity = new Map(supplyReportUnits.map(unit => [unit, BigInt(0)]));
-  const countedDebts = new Set<string>();
-  const totals = {
-    rows: 0, verified: 0, unverified: 0,
-    purchases: BigInt(0) as bigint | null, paid: BigInt(0), payable: BigInt(0),
-    income: BigInt(0) as bigint | null, expense: BigInt(0) as bigint | null,
-  };
-
-  async function* batchRows(batch: SupplyExpense[]) {
-    const settlements = await supplySettlements(showMoney ? batch.flatMap(entry => entry.debtId ? [entry.debtId] : []) : []);
-    for (const entry of batch) {
-      const { amounts, measurements } = supplyReportRow(entry, showMoney);
-      const debt = entry.debtId ? settlements.get(entry.debtId) : undefined;
-      const status = entry.verifiedAt ? "verified" : "unverified";
-      totals.rows++;
-      totals[status]++;
-      if (amounts) totals.purchases = sum(totals.purchases, amounts.uzs);
-      if (debt && entry.debtId && !countedDebts.has(entry.debtId)) {
-        countedDebts.add(entry.debtId);
-        totals.paid += debt.paid;
-        totals.payable += debt.amount - debt.paid;
-        totals.income = sum(totals.income, debt.cash.income);
-        totals.expense = sum(totals.expense, debt.cash.expense);
-      }
+  const report = supplyReport(entries, showMoney);
+  const { totals, quantities } = report;
+  async function* rows() {
+    for await (const { entry, amounts, measurements, debt, status } of report.rows) {
       yield [entry.number, entry.date, entry.product, ...transportFields.map(key => entry.transport?.[key]),
-        ...measurements.flatMap(({ unit, quantity, usd, uzs }) => {
-          if (quantity !== null) totalQuantity.set(unit, (totalQuantity.get(unit) ?? BigInt(0)) + BigInt(quantity));
-          return [quantity === null ? null : quantity / unitScale(unit), ...(showMoney ? [money(usd), money(uzs)] : [])];
-        }),
-        ...(amounts ? [money(amounts.uzs), money(amounts.usd), debt?.methods.map(method => t[method]).join(", "),
+        ...measurements.flatMap(({ unit, quantity, usd, uzs }) =>
+          [quantity === null ? null : quantity / unitScale(unit), ...(showMoney ? [money(usd, "USD"), money(uzs)] : [])]),
+        ...(amounts ? [money(amounts.uzs), money(amounts.usd, "USD"), debt?.methods.map(method => t[method]).join(", "),
           debt ? excelMoney(debt.paid) : null, debt ? excelMoney(debt.amount - debt.paid) : null] : []),
         entry.note, entry.from, entry.recipientName, entry.invoice ? t.invoiceAttached : "", t[status],
       ];
     }
-  }
-
-  async function* rows() {
-    let batch: SupplyExpense[] = [];
-    for await (const entry of entries) {
-      batch.push(entry);
-      if (batch.length === 50) {
-        yield* batchRows(batch);
-        batch = [];
-      }
-    }
-    if (batch.length > 0) yield* batchRows(batch);
   }
 
   const unitLabel = (unit: Unit) => t.excelTotalUnit.replace("{unit}", t[unit]);
@@ -110,7 +71,7 @@ export async function GET(request: Request) {
     footer: () => [
       [], footerRow(t.supplyReportTotals), footerRow(t.supplyReportMeasure, t.supplyReportAmount),
       footerRow(t.supplyReportRows, totals.rows), footerRow(t.verified, totals.verified), footerRow(t.unverified, totals.unverified),
-      ...supplyReportUnits.map(unit => footerRow(unitLabel(unit), excelQuantity(totalQuantity.get(unit) ?? BigInt(0), unit))),
+      ...supplyReportUnits.map(unit => footerRow(unitLabel(unit), excelQuantity(quantities.get(unit) ?? BigInt(0), unit))),
       ...(showMoney ? [
         footerRow(uzsLabel(t.supplyPurchaseTotal), footerMoney(totals.purchases)),
         footerRow(uzsLabel(t.legacyDebtPaid), footerMoney(totals.paid)),

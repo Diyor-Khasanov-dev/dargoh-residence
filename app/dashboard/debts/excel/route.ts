@@ -1,12 +1,12 @@
 import { operationTemplate } from "@/lib/operation-workbook";
-import { creditorAccount, creditorHistory, creditorPayments, creditorPaymentTotals } from "@/lib/debt-data";
+import { creditorAccount, creditorHistory, creditorPayments, creditorPaymentTotals, findCreditors } from "@/lib/debt-data";
 import { debtAmounts, parseDebtQuery } from "@/lib/debts";
 import { paymentMethods } from "@/lib/finance";
 import { requireAccountant, requireFinance } from "@/lib/finance-data";
 import { excelMoney } from "@/lib/finance-excel";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
-import { tableWorkbook } from "@/lib/table-export";
+import { tableWorkbook, workbookRows } from "@/lib/table-export";
 
 export async function GET(request: Request) {
   if (new URL(request.url).searchParams.get("template") === "1") {
@@ -16,7 +16,13 @@ export async function GET(request: Request) {
   await requireFinance();
   const t = messages[await getLocale()];
   const query = parseDebtQuery(Object.fromEntries(new URL(request.url).searchParams));
-  if (!query.creditor) return new Response(null, { status: 400 });
+  if (!query.creditor) return tableWorkbook(request, "dargoh-creditors", t.creditors,
+    [t.creditor, t.date, t.debtAmount, t.debtPaid, t.debtOutstanding, t.debtExcess, t.status].map(header => ({ header, width: 25 })),
+    workbookRows(findCreditors(query), entry => {
+      const amount = BigInt(entry.amount.toString()), paid = BigInt(entry.paid.toString());
+      const { outstanding, overpayment, status } = debtAmounts(amount, paid);
+      return [entry.creditor, entry.date, ...[amount, paid, outstanding, overpayment].map(value => excelMoney(value)), t[status]];
+    }));
   const headings = [t.debtAmount, t.debtPaid, ...paymentMethods.map(method => `${t.debtPaid} · ${t[method]}`), t.debtOutstanding, t.debtExcess];
   const [account, methodTotals] = await Promise.all([creditorAccount(query.creditor), creditorPaymentTotals(query.creditor)]);
   if (!account) return new Response(null, { status: 404 });
@@ -25,12 +31,12 @@ export async function GET(request: Request) {
   const paid = BigInt(account.paid.toString());
   const balance = debtAmounts(amount, paid);
   async function* rows() {
-    for await (const entry of creditorHistory(query)) {
+    for await (const entry of creditorHistory({ ...query, status: undefined })) {
       const amount = BigInt(entry.amount.toString());
       const paid = BigInt(entry.paid.toString());
       const breakdown = paymentMethods.map(method => BigInt(entry.breakdown.find(group => group._id === method)?.amount.toString() ?? "0"));
       yield [entry.creditor, entry.purpose, entry.date,
-        ...[amount, paid, ...breakdown].map(excelMoney)];
+        ...[amount, paid, ...breakdown].map(value => excelMoney(value))];
     }
     for await (const payment of creditorPayments(creditor)) {
       const value = BigInt(payment.settlementUzs?.toString() ?? "0");
@@ -47,6 +53,6 @@ export async function GET(request: Request) {
   ], rows(), { footer: () => {
     return [[], [t.creditorTotals, creditor, "", ...[
       amount, paid, ...methodTotals, balance.outstanding, balance.overpayment,
-    ].map(excelMoney)]];
+    ].map(value => excelMoney(value))]];
   } });
 }

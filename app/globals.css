@@ -1323,3 +1323,14 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 .supply-measurements th, .supply-measurements td { padding: .5rem .6rem; text-align: end; }
 .supply-measurements th:first-child { text-align: start; }
 .supply-measurements tbody tr + tr { border-top: 1px solid var(--line-soft); }
+
+.approval-card > div { min-width: 0; flex: 1 1 22rem; }
+.approval-gate label { flex-basis: 100%; }
+.approval-gate textarea { width: 100%; min-height: 5rem; resize: vertical; }
+.approval-reason, .approval-record { margin-top: .75rem; }
+.approval-reason { padding: .65rem .8rem; border-inline-start: 2px solid var(--gold); background: var(--surface-muted); }
+.approval-reason p { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-record summary { cursor: pointer; font-weight: 650; }
+.approval-record dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: .5rem 1rem; margin-top: .5rem; }
+.approval-record dl > div { min-width: 0; overflow-wrap: anywhere; }
+.approval-record dt { color: var(--muted); font-size: .8rem; }
