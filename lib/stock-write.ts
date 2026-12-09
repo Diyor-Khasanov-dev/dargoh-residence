@@ -66,13 +66,16 @@ export async function appendStock(name: { name: string; nameKey: string }, unit:
     return { productId: insertedId, added: true, created: true, name: name.name };
   }
 
+  const existing = product.movements.find(entry => entry.id === movement.id);
+  if (movement.opening && !existing) {
+    return { error: "duplicateProduct" };
+  }
   const normalized = stockQuantity(movement.quantity, unit, product.unit ?? "pieces", factor, targetUnit);
   if ("error" in normalized) return normalized;
   const stored = { ...movement, ...normalized };
-  const existing = product.movements.find((entry) => entry.id === movement.id);
   if (existing) {
     if (existing.kind !== movement.kind || existing.quantity !== stored.quantity ||
-        existing.createdBy !== movement.createdBy || existing.supplyId !== movement.supplyId ||
+        existing.createdBy !== movement.createdBy || existing.supplyId !== movement.supplyId || existing.opening !== movement.opening ||
         existing.destination?.block !== stored.destination?.block || existing.destination?.floor !== stored.destination?.floor ||
         existing.destination?.recipient !== stored.destination?.recipient ||
         transportFields.some(key => (!automaticRegistration || key !== "registrationNumber") && existing.transport?.[key] !== stored.transport?.[key]) || existing.entered?.unit !== stored.entered?.unit ||

@@ -120,29 +120,38 @@ export async function deleteProduct(_previous: State, form: FormData): Promise<S
   completeMutation(factoryUrl(factoryId));
 }
 
+export async function createOpeningStock(_previous: State, form: FormData): Promise<State> {
+  return recordMovement(form, true);
+}
+
 export async function createMovement(_previous: State, form: FormData): Promise<State> {
+  return recordMovement(form, false);
+}
+
+async function recordMovement(form: FormData, opening: boolean): Promise<State> {
   const account = await requireWarehouseman();
   const movementId = text(form, "movementId");
   const factoryId = text(form, "factoryId");
   const name = productName(text(form, "name"));
-  const kind = movementKinds.find((value) => value === form.get("kind"));
+  const kind = opening ? "receipt" : movementKinds.find((value) => value === form.get("kind"));
   const unit = units.find((value) => value === form.get("unit"));
   const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
   if ((factoryId && !isWarehouseId(factoryId)) || !isWarehouseId(movementId) || !name || !kind || !unit || quantity === null) return { error: "checkFields" };
 
   const destination = kind === "issue" ? stockDestination(form) : null;
-  const transport = movementTransport(form, false);
+  const transport = opening ? {} : movementTransport(form, false);
   if (!transport || (kind === "issue" && !destination)) return { error: "checkFields" };
 
   const movement = {
-    id: movementId, kind, quantity, ...(Object.keys(transport).length ? { transport } : {}), ...(destination ? { destination } : {}), day: employmentToday(), createdAt: new Date(), createdBy: account._id,
+    id: movementId, kind, quantity, ...(opening ? { opening: true as const } : {}), ...(Object.keys(transport).length ? { transport } : {}), ...(destination ? { destination } : {}), day: employmentToday(), createdAt: new Date(), createdBy: account._id,
   };
   let productId: string | undefined;
 
   try {
-    await ensureRegistrationSequence();
+    if (!opening) await ensureRegistrationSequence();
     const result = await stockTransaction(async (dbSession) => {
-      const result = await appendStock(name, unit, movement, dbSession, text(form, "factor"), text(form, "conversionUnit"), factoryId || undefined, true);
+      const result = await appendStock(name, unit, movement, dbSession, opening ? "" : text(form, "factor"),
+        opening ? "" : text(form, "conversionUnit"), factoryId || undefined, !opening);
       if ("error" in result) return result;
       if (result.added) await recordActivity(account, {
         area: "warehouse", change: result.created ? "activityMinimumRequired" : "activityCreated", title: result.name, productId: result.productId,
@@ -182,11 +191,13 @@ export async function changeMovement(_previous: State, form: FormData): Promise<
     if (operation === "remove") entries.splice(position, 1);
     else {
       const stockUnit = product.unit ?? "pieces";
+      const { opening } = entries[position];
       const unit = units.find((value) => value === form.get("unit"));
       const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
       const destination = kind === "issue" ? stockDestination(form) : null;
       const transport = movementTransport(form, false);
-      if (!transport || !kind || !unit || quantity === null || (kind === "issue" && !destination)) return { error: "checkFields" };
+      if (!transport || !kind || !unit || quantity === null || (kind === "issue" && !destination) ||
+        (opening && (kind !== "receipt" || unit !== stockUnit || Object.keys(transport).length))) return { error: "checkFields" };
       const normalized = stockQuantity(quantity, unit, stockUnit, text(form, "factor"), text(form, "conversionUnit"));
       if ("error" in normalized) return { error: normalized.error };
       const { id, day, createdAt, createdBy, transport: previousTransport } = entries[position];
@@ -196,7 +207,7 @@ export async function changeMovement(_previous: State, form: FormData): Promise<
         if (transport[key]) updatedTransport[key] = transport[key];
         else if (form.has(key)) delete updatedTransport[key];
       }
-      entries[position] = { id, day, createdAt, createdBy, kind, ...normalized, ...(Object.keys(updatedTransport).length ? { transport: updatedTransport } : {}), ...(destination ? { destination } : {}) };
+      entries[position] = { id, day, createdAt, createdBy, kind, ...(opening ? { opening } : {}), ...normalized, ...(Object.keys(updatedTransport).length ? { transport: updatedTransport } : {}), ...(destination ? { destination } : {}) };
     }
 
     const onHand = inventoryQuantity(entries);

@@ -51,7 +51,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const deletingProduct = selection === "remove" && product.movements.length === 0;
   if (selection && selection !== "new" && selection !== "product" && (!current || current.supplyId) && !deletingProduct) redirect(closeUrl);
   const details = { _id: id, name: product.name, unit, threshold: product.threshold, revision: product.revision };
-  const movement = current && { id: current.id, kind: current.kind, quantity: current.quantity, destination: current.destination, transport: current.transport, entered: current.entered };
+  const movement = current && { id: current.id, kind: current.kind, quantity: current.quantity, opening: current.opening, destination: current.destination, transport: current.transport, entered: current.entered };
   const approvalTarget: ApprovalTarget | null = deletingProduct || selection === "product"
     ? { scope: "product", id, revision: product.revision, operation: deletingProduct ? "delete" : "edit" }
     : current ? { scope: "movement", id: current.id, productId: id, revision: product.revision, operation: removing ? "delete" : "edit" }
@@ -107,7 +107,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                     <td role="cell" className="ledger-number"><span className="record-mobile-label" aria-hidden="true">№</span>{(page - 1) * pageSize + index + 1}</td>
                     <th scope="row" role="rowheader">{canEdit && !item.supplyId ? <Link id={`movement-${item.id}`} href={url(item.id, page)} scroll={false} className="worker-name-link">
                       <span className="worker-name">{product.name}</span><ChevronRight size={15} aria-hidden="true" />
-                    </Link> : product.name} {item.supplyId && <small className="field-help">{t.supply}</small>}</th>
+                    </Link> : product.name} {(item.supplyId || item.opening) && <small className="field-help">{item.opening ? t.openingStock : t.supply}</small>}</th>
                     <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{date.format(item.createdAt)}</td>
                     {movementKinds.map(kind => (
                       <td key={kind} role="cell" className="ledger-amount" data-empty={item.kind !== kind}>

@@ -45,7 +45,8 @@ export async function WarehouseLedger({ locale, params, factory, factoryNames }:
           const quantity = (value: number) => `${formatQuantity(value, unit, numberLocale)} ${t[unit]}`;
           return <tr key={`${_id}-${movement.id}`} role="row">
             <td role="cell" className="ledger-number"><span className="record-mobile-label" aria-hidden="true">№</span>{(page - 1) * size + index + 1}</td>
-            <th role="rowheader" scope="row"><Link className="worker-name-link" href={productUrl(_id)}>{row.name}</Link></th>
+            <th role="rowheader" scope="row"><Link className="worker-name-link" href={productUrl(_id)}>{row.name}</Link>
+              {movement.opening && <small className="field-help">{t.openingStock}</small>}</th>
             <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{date.format(movement.createdAt)}</td>
             {movementKinds.map(value => <td key={value} role="cell" className="ledger-amount" data-empty={movement.kind !== value}>
               {movement.kind === value && <><span className="record-mobile-label" aria-hidden="true">{t[value]}</span>{quantity(movement.quantity)}</>}

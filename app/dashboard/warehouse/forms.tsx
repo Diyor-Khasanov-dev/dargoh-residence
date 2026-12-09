@@ -7,10 +7,10 @@ import { parseQuantity, quantityField, units, type Unit } from "@/lib/quantity";
 import { messages, type Locale } from "@/lib/messages";
 import { transportFieldMaxLength, transportFields, movementKinds, productName, productUrl, type Movement, type Product } from "@/lib/warehouse";
 import { ConversionField, DestinationFields } from "./stock-fields";
-import { changeMovement, createMovement, deleteProduct, saveProduct, saveStockMinimum } from "./actions";
+import { changeMovement, createMovement, createOpeningStock, deleteProduct, saveProduct, saveStockMinimum } from "./actions";
 
 type Details = Pick<Product, "_id" | "name" | "revision" | "unit">;
-type EditableMovement = Pick<Movement, "id" | "kind" | "quantity" | "destination" | "entered" | "transport">;
+type EditableMovement = Pick<Movement, "id" | "kind" | "quantity" | "opening" | "destination" | "entered" | "transport">;
 
 function TargetFields({ id, revision, page }: { id: string; revision?: number; page?: number }) {
   return <>
@@ -73,6 +73,42 @@ export function StockMinimumForm({ locale, product, page, closeUrl }: {
   );
 }
 
+export function OpeningStockForm({ locale, id, factoryId, closeUrl }: {
+  locale: Locale; id: string; factoryId?: string; closeUrl: string;
+}) {
+  const t = messages[locale];
+  const [state, action, pending] = useActionState(createOpeningStock, {});
+  const [movementId] = useState(id);
+  const [name, setName] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [unit, setUnit] = useState<Unit>("pieces");
+
+  return <form action={action} className="account-panel worker-form" aria-busy={pending}>
+    {factoryId && <input type="hidden" name="factoryId" value={factoryId} />}
+    <input type="hidden" name="movementId" value={movementId} />
+    <p className="field-help">{t.openingStockHelp}</p>
+    <div className="setting-row">
+      <label htmlFor="opening-product">{t.productName}</label>
+      <input id="opening-product" name="name" value={name} onChange={event => setName(event.target.value)} maxLength={120} required />
+    </div>
+    <div className="setting-row">
+      <label htmlFor="opening-unit">{t.unit}</label>
+      <Dropdown id="opening-unit" name="unit" label={t.unit} value={unit} onChange={value => setUnit(value as Unit)}
+        options={units.map(value => ({ value, label: t[value] }))} />
+    </div>
+    <div className="setting-row">
+      <label htmlFor="opening-quantity">{t.quantity}</label>
+      <input id="opening-quantity" name="quantity" type="number" value={quantity} onChange={event => setQuantity(event.target.value)}
+        min={unit === "pieces" ? 1 : 0.001} max={1000000} step={unit === "pieces" ? 1 : 0.001} required />
+    </div>
+    {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
+    <div className="account-actions">
+      <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
+      <button type="submit" className="button-primary" disabled={pending}>{pending ? t.saving : t.save}</button>
+    </div>
+  </form>;
+}
+
 type MovementFormProps = { locale: Locale; id: string; closeUrl: string; factoryId?: string } & (
   | { product: Details; movement: EditableMovement; page: number; suggestedProducts?: never }
   | { product?: Details; movement?: undefined; page?: undefined; suggestedProducts?: { name: string; unit?: Unit }[] }
@@ -115,16 +151,22 @@ export function MovementForm({ locale, id, closeUrl, product, movement, page, su
           <datalist id="movement-product-names">{suggestedProducts.map(({ name }) => <option key={name} value={name} />)}</datalist>
         ) : null}
       </div>
-      <div className="setting-row">
-        <label htmlFor="movement-kind">{t.movementKind}</label>
-        <Dropdown id="movement-kind" name="kind" value={kind} onChange={setKind}
-          options={movementKinds.map((value) => ({ value, label: t[value] }))} />
-      </div>
-      <div className="setting-row">
-        <label htmlFor="movement-unit">{t.unit}</label>
-        <Dropdown id="movement-unit" name="unit" value={unit} onChange={(value) => setUnit(value as Unit)}
-          options={units.map((value) => ({ value, label: t[value] }))} />
-      </div>
+      {movement?.opening ? <>
+        <input type="hidden" name="kind" value="receipt" />
+        <input type="hidden" name="unit" value={unit} />
+        <p className="field-help">{t.openingStock} · {t[unit]}</p>
+      </> : <>
+        <div className="setting-row">
+          <label htmlFor="movement-kind">{t.movementKind}</label>
+          <Dropdown id="movement-kind" name="kind" value={kind} onChange={setKind}
+            options={movementKinds.map((value) => ({ value, label: t[value] }))} />
+        </div>
+        <div className="setting-row">
+          <label htmlFor="movement-unit">{t.unit}</label>
+          <Dropdown id="movement-unit" name="unit" value={unit} onChange={(value) => setUnit(value as Unit)}
+            options={units.map((value) => ({ value, label: t[value] }))} />
+        </div>
+      </>}
       <div className="setting-row">
         <label htmlFor="movement-quantity">{t.quantity}</label>
         <input id="movement-quantity" type="number" name="quantity" value={quantity}
@@ -140,14 +182,16 @@ export function MovementForm({ locale, id, closeUrl, product, movement, page, su
         <ConversionField locale={locale} unit={unit} stockUnit={stockUnit} quantity={parseQuantity(quantity, unit)}
           onQuantityChange={setQuantity} initial={movement?.entered?.unit === unit ? movement.entered.factor : undefined} />
       </div>}
-      <div className="setting-row">
-        <span className="worker-label">{t.registrationNumber}</span>
-        <span className="field-help">{movement ? movement.transport?.registrationNumber ?? "—" : t.registrationAutomatic}</span>
-      </div>
-      {transportFields.filter(key => key !== "registrationNumber").map(key => <div key={key} className="setting-row">
-        <label htmlFor={`movement-${key}`}>{t[key]}</label>
-        <input id={`movement-${key}`} name={key} maxLength={transportFieldMaxLength[key]} defaultValue={movement?.transport?.[key]} />
-      </div>)}
+      {!movement?.opening && <>
+        <div className="setting-row">
+          <span className="worker-label">{t.registrationNumber}</span>
+          <span className="field-help">{movement ? movement.transport?.registrationNumber ?? "—" : t.registrationAutomatic}</span>
+        </div>
+        {transportFields.filter(key => key !== "registrationNumber").map(key => <div key={key} className="setting-row">
+          <label htmlFor={`movement-${key}`}>{t[key]}</label>
+          <input id={`movement-${key}`} name={key} maxLength={transportFieldMaxLength[key]} defaultValue={movement?.transport?.[key]} />
+        </div>)}
+      </>}
       {kind === "issue" && <DestinationFields locale={locale} initial={movement?.destination} />}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">

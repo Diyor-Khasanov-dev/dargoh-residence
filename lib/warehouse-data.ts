@@ -2,6 +2,8 @@ import "server-only";
 
 import { notFound, redirect } from "next/navigation";
 import type { Unit } from "./quantity";
+import type { SupplyExpense } from "./supply";
+import { supplyExpenses } from "./supply-data";
 import { getDatabase } from "./database";
 import { getSession } from "./session";
 import { canViewWarehouse, stockStatus, type warehouseView, type Movement, type MovementKind, type Product, type ProductSummary } from "./warehouse";
@@ -32,26 +34,56 @@ export function ensureProductIndex() {
   return index;
 }
 
-export function getProducts(factoryId?: string | null, withMovementTotals = false) {
-  const filter = factoryId === undefined ? {} : factoryId === null ? { factoryId: { $exists: false } } : { factoryId };
-  if (withMovementTotals) {
-    const sum = (kind: MovementKind) => ({
-      $sum: { $map: { input: { $ifNull: ["$movements", []] }, as: "movement",
-        in: { $cond: [{ $eq: ["$$movement.kind", kind] }, "$$movement.quantity", 0] },
-      } },
-    });
-    return warehouseProducts().aggregate<ProductSummary>([
-      { $match: filter }, { $project: {
-        name: 1, unit: 1, threshold: 1, quantity: 1, factoryId: 1, received: sum("receipt"), issued: sum("issue"),
-      } },
-    ]).toArray();
-  }
-  return warehouseProducts().find<ProductSummary>(filter, {
-    projection: { name: 1, unit: 1, threshold: 1, quantity: 1, factoryId: 1 },
-  }).toArray();
+function inventoryFilter(factoryId?: string | null) {
+  return factoryId === undefined ? {} : factoryId === null ? { factoryId: { $exists: false } } : { factoryId };
 }
 
-export function warehouseRows(products: ProductSummary[], locale: string, view?: ReturnType<typeof warehouseView>, order?: string) {
+const productFields = { name: 1, unit: 1, threshold: 1, quantity: 1, factoryId: 1 };
+const movementTotal = (kind: MovementKind) => ({
+  $sum: { $map: { input: { $ifNull: ["$movements", []] }, as: "movement",
+    in: { $cond: [{ $eq: ["$$movement.kind", kind] }, "$$movement.quantity", 0] },
+  } },
+});
+const inventoryFields = { ...productFields, received: movementTotal("receipt"), issued: movementTotal("issue") };
+
+export function getProducts(factoryId?: string | null, withMovementTotals = false) {
+  const filter = inventoryFilter(factoryId);
+  return withMovementTotals
+    ? warehouseProducts().aggregate<ProductSummary>([{ $match: filter }, { $project: inventoryFields }]).toArray()
+    : warehouseProducts().find<ProductSummary>(filter, { projection: productFields }).toArray();
+}
+
+export type WarehouseInventoryRow = ProductSummary & {
+  purchase?: Pick<SupplyExpense, "quantity" | "unit" | "price" | "totalAmount" | "currency" | "usdRate">;
+  purchasedQuantity?: number;
+};
+
+export function getWarehouseInventory(factoryId?: string | null) {
+  return warehouseProducts().aggregate<WarehouseInventoryRow>([
+    { $match: inventoryFilter(factoryId) },
+    { $project: { ...inventoryFields, lastPurchase: {
+      $arrayElemAt: [{ $filter: {
+        input: { $ifNull: ["$movements", []] },
+        as: "movement",
+        cond: { $and: [{ $eq: ["$$movement.kind", "receipt"] }, { $eq: [{ $type: "$$movement.supplyId" }, "string"] }] },
+      } }, -1],
+    } } },
+    { $lookup: {
+      from: supplyExpenses().collectionName,
+      localField: "lastPurchase.supplyId",
+      foreignField: "_id",
+      pipeline: [
+        { $match: { deletedAt: { $exists: false } } },
+        { $project: { _id: 0, quantity: 1, unit: 1, price: 1, totalAmount: 1, currency: 1, usdRate: 1 } },
+      ],
+      as: "purchases",
+    } },
+    { $set: { purchase: { $arrayElemAt: ["$purchases", 0] }, purchasedQuantity: "$lastPurchase.quantity" } },
+    { $unset: ["purchases", "lastPurchase"] },
+  ]).toArray();
+}
+
+export function warehouseRows<T extends ProductSummary>(products: T[], locale: string, view?: ReturnType<typeof warehouseView>, order?: string) {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
   const rows = products.filter((product) => view === "lowStock" || view === "outOfStock"
     ? stockStatus(product) === view : view !== "minimumPending" || product.threshold === undefined);
@@ -63,14 +95,14 @@ export function warehouseRows(products: ProductSummary[], locale: string, view?:
 
 type ProductDetails = ProductSummary & {
   revision: number;
-  movements: Array<Pick<Movement, "id" | "kind" | "quantity" | "createdAt" | "supplyId" | "destination" | "entered" | "transport">>;
+  movements: Array<Pick<Movement, "id" | "kind" | "quantity" | "createdAt" | "opening" | "supplyId" | "destination" | "entered" | "transport">>;
 };
 
 export function getProduct(id: string) {
   return warehouseProducts().findOne<ProductDetails>({ _id: id }, {
     projection: {
       name: 1, unit: 1, revision: 1, threshold: 1, quantity: 1, factoryId: 1,
-      "movements.id": 1, "movements.kind": 1, "movements.quantity": 1, "movements.createdAt": 1, "movements.supplyId": 1, "movements.destination": 1, "movements.entered": 1, "movements.transport": 1,
+      "movements.id": 1, "movements.kind": 1, "movements.quantity": 1, "movements.createdAt": 1, "movements.opening": 1, "movements.supplyId": 1, "movements.destination": 1, "movements.entered": 1, "movements.transport": 1,
     },
   });
 }
@@ -94,7 +126,7 @@ export async function getStockUnits(nameKeys: string[]) {
 
 export type WarehouseLedgerRow = Pick<Product, "name" | "unit" | "factoryId"> & {
   _id: string;
-  movement: Pick<Movement, "id" | "createdAt" | "kind" | "quantity" | "destination" | "entered" | "transport">;
+  movement: Pick<Movement, "id" | "createdAt" | "kind" | "quantity" | "opening" | "destination" | "entered" | "transport">;
   balance: number;
 };
 
@@ -117,7 +149,7 @@ export function warehouseLedger(query: { factory?: string; kind?: MovementKind; 
     { $project: {
       name: 1, unit: 1, factoryId: 1, balance: 1,
       movement: { id: "$movements.id", createdAt: "$movements.createdAt", kind: "$movements.kind",
-        quantity: "$movements.quantity", destination: "$movements.destination", entered: "$movements.entered", transport: "$movements.transport" },
+        quantity: "$movements.quantity", opening: "$movements.opening", destination: "$movements.destination", entered: "$movements.entered", transport: "$movements.transport" },
     } },
   ], { allowDiskUse: true });
 }

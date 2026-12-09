@@ -1283,3 +1283,28 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
   .supply-row-actions :is(.invoice-trigger, .supply-pay) { flex: 0 1 auto; }
   .supply-amount strong, .supply-amount b { white-space: normal; }
 }
+
+.inventory-price-help { margin: .75rem 0; }
+
+@container dashboard (width >= 49rem) {
+  .inventory-table .inventory-measure { min-width: 8rem; text-align: end; font-variant-numeric: tabular-nums; }
+  .inventory-table th.inventory-measure { text-wrap: balance; }
+  .inventory-table [data-unit-start="true"] { border-inline-start: 1px solid var(--line); }
+  .inventory-table tr > :nth-child(2) {
+    position: sticky;
+    inset-inline-start: 0;
+    background: var(--surface);
+    box-shadow: 1px 0 var(--line);
+  }
+  .inventory-table thead tr > :nth-child(2) { z-index: 1; background: var(--surface-muted); }
+  .inventory-table tbody tr:nth-child(even) > :nth-child(2) { background: var(--canvas); }
+  .inventory-table tbody tr:hover > :nth-child(2) { background: var(--surface-hover); }
+}
+
+@container dashboard (width < 49rem) {
+  .inventory-table td[data-unit-start="true"]:not([data-empty="true"]) {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--line-soft);
+    padding-top: .65rem;
+  }
+}
