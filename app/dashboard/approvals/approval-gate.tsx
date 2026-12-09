@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { ApprovalStatus, ApprovalTarget } from "@/lib/approvals";
+import { approvalReasonLimit, type ApprovalStatus, type ApprovalTarget } from "@/lib/approvals";
 import { messages, type Locale } from "@/lib/messages";
 import { requestApproval } from "./actions";
 
@@ -11,7 +11,10 @@ export function ApprovalGate({ status, target, locale, children }: {
 }) {
   const t = messages[locale];
   const router = useRouter();
-  const [state, action, pending] = useActionState(requestApproval.bind(null, target), {});
+  const reasonId = useId();
+  const [reason, setReason] = useState("");
+  const [state, action, pending] = useActionState((_: Awaited<ReturnType<typeof requestApproval>>, form: FormData) =>
+    requestApproval(target, form.get("reason")), {});
   if (status === "approved") return children;
   const operation = target.operation === "edit" ? t.edit : t.approvalDelete;
   const waiting = status === "pending" || state.submitted;
@@ -23,7 +26,12 @@ export function ApprovalGate({ status, target, locale, children }: {
       {state.error && <p className="form-error" role="alert">{t[state.error]}</p>}
       {waiting && status !== "rejected" && status !== "used"
         ? <button type="button" className="button-secondary" onClick={() => router.refresh()}>{t.refreshApproval}</button>
-        : !status && <button type="submit" className="button-primary" disabled={pending}>{t.requestApproval}</button>}
+        : !status && <>
+          <label htmlFor={reasonId}>{t.approvalReason}</label>
+          <textarea id={reasonId} name="reason" required rows={3} maxLength={approvalReasonLimit} value={reason}
+            onChange={event => setReason(event.target.value)} placeholder={target.operation === "edit" ? t.approvalEditReasonHint : t.approvalDeleteReasonHint} />
+          <button type="submit" className="button-primary" disabled={pending || !reason.trim()}>{t.requestApproval}</button>
+        </>}
     </form>
   );
 }

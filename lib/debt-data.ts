@@ -87,8 +87,12 @@ function creditorAccounts(query: DebtQuery) {
   ], { collation: creditorCollation, allowDiskUse: true });
 }
 
+export function findCreditors(query: DebtQuery) {
+  return creditorAccounts(query).sort(debtOrder(query));
+}
+
 export function listCreditors(query: DebtQuery, size: number) {
-  return creditorAccounts(query).sort(debtOrder(query)).skip((query.page - 1) * size).limit(size + 1).toArray();
+  return findCreditors(query).skip((query.page - 1) * size).limit(size + 1).toArray();
 }
 
 export function creditorAccount(creditor: string) {

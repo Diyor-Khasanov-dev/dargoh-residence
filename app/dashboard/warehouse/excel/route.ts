@@ -53,7 +53,7 @@ export async function GET(request: Request) {
       product.threshold === undefined ? null : product.threshold / scale, t[unit], t[stockStatus(product)],
       product.factoryId ? names.get(product.factoryId) ?? "" : t.unassignedStock,
       ...unitColumns.flatMap(column => column.unit === unit
-        ? [quantity, ...(showMoney ? [uzs === null ? null : excelMoney(uzs), usd === null ? null : excelMoney(usd)] : [])]
+        ? [quantity, ...(showMoney ? [uzs === null ? null : excelMoney(uzs), usd === null ? null : excelMoney(usd, "USD")] : [])]
         : column.headers.map(() => null)),
     ];
   }));

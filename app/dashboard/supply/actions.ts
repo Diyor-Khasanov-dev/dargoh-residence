@@ -131,6 +131,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
   if (!isWarehouseId(_id) || (requestId && (editing || !isWarehouseId(requestId))) || (editing && revision === null) || !isWarehouseId(recipientId) || !isEmploymentDate(date) ||
     !product || product.length > 120 || !from || from.length > 120 || !unit || quantity === null || !transport || note.length > 500 || Boolean(factor) !== Boolean(conversionUnit)) return { error: "checkFields" };
 
+  if (!transport.registrationNumber) return { error: "supplyRegistrationRequired" };
   if ("error" in price) return { error: price.error };
   if (conversionUnit && (conversionUnit === unit || "error" in stockQuantity(quantity, unit, conversionUnit, factor, conversionUnit))) {
     return { error: "invalidConversion" };
@@ -140,7 +141,6 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
   const unitPrice = usingTotal ? (total * BigInt(unitScale(unit)) + BigInt(quantity) / BigInt(2)) / BigInt(quantity) : price.amount;
   const file = form.get("invoice");
   const hasInvoice = file instanceof File && file.size > 0;
-  if (!editing && !hasInvoice) return { error: "invoiceRequired" };
   const prepared = hasInvoice ? await prepareInvoice(file) : null;
   if (hasInvoice && !prepared) return { error: "invalidInvoice" };
 
@@ -172,7 +172,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
     if (requestId && !prior && !await warehouseRequests().findOne({ ...requestMatch, ...unassignedRequest })) {
       return { error: "approvalStale" };
     }
-    const retryFilter = { ...identity, ...fields, ...(price.usdRate ? currency : { currency: { $ne: "USD" as const } }), requestId: requestId || { $exists: false }, revision: 0, "invoice.digest": prepared?.digest };
+    const retryFilter = { ...identity, ...fields, ...(price.usdRate ? currency : { currency: { $ne: "USD" as const } }), requestId: requestId || { $exists: false }, revision: 0, "invoice.digest": prepared?.digest ?? { $exists: false } };
     if (editTarget && prior?.verifiedAt) {
       await ensureFactoryIndex();
       await ensureProductIndex();
@@ -221,7 +221,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
       } else {
         try {
           const record = {
-            ...fields, ...currency, invoice: uploaded, _id, number: await nextSupplyNumber(), supplierId: actor._id,
+            ...fields, ...currency, ...(uploaded ? { invoice: uploaded } : {}), _id, number: await nextSupplyNumber(), supplierId: actor._id,
             ...(requestId ? { requestId } : {}), confirmationRequired: true as const, revision: 0, createdAt: now, updatedAt: now,
           };
           const saved = await databaseTransaction(async session => {
@@ -387,9 +387,10 @@ export async function importSupply(_previous: OperationImportState, form: FormDa
         (conversionUnit && (unit === conversionUnit || "error" in stockQuantity(quantity, unit, conversionUnit, factor, conversionUnit)))) {
       return { error: "excelRow", line };
     }
+    if (!transport.registrationNumber) return { error: "supplyRegistrationRequired", line };
     const file = fileByName.get(invoiceName);
-    if (!file) return { error: "invoiceRequired", line };
-    if (!invoices.has(invoiceName)) {
+    if (invoiceName && !file) return { error: "invoiceRequired", line };
+    if (file && !invoices.has(invoiceName)) {
       const invoice = await prepareInvoice(file);
       if (!invoice) return { error: "invalidInvoice", line };
       invoices.set(invoiceName, invoice);
@@ -404,7 +405,7 @@ export async function importSupply(_previous: OperationImportState, form: FormDa
 
   // Use a separate object per operation because editing or deleting one supply removes its invoice.
   const digest = createHash("sha256").update(JSON.stringify(entries.map(({ fields, invoiceName }) =>
-    JSON.stringify([fields, invoices.get(invoiceName)!.digest])).sort())).digest("hex");
+    JSON.stringify([fields, invoices.get(invoiceName)?.digest ?? null])).sort())).digest("hex");
   const _id = `${actor._id}:${digest}`;
   const attempt = randomUUID();
   const imports = getDatabase().collection<{ _id: string; attempt: string; importedAt: Date }>("supply_imports");
@@ -414,10 +415,13 @@ export async function importSupply(_previous: OperationImportState, form: FormDa
   try {
     if (await imports.findOne({ _id })) return { error: "excelDuplicate" };
     uploading = true;
-    const results = await Promise.allSettled(entries.map(entry => uploadInvoice(invoices.get(entry.invoiceName)!).then(invoice => {
+    const results = await Promise.allSettled(entries.map(async entry => {
+      const prepared = invoices.get(entry.invoiceName);
+      if (!prepared) return undefined;
+      const invoice = await uploadInvoice(prepared);
       uploads.push(invoice);
       return invoice;
-    })));
+    }));
     const records = results.map((result, index) => {
       if (result.status === "rejected") {
         line = entries[index].line;
@@ -433,7 +437,7 @@ export async function importSupply(_previous: OperationImportState, form: FormDa
       for (const [index, row] of records.entries()) {
         line = row.line;
         const entry: SupplyExpense = {
-          ...row.fields, recipientName, _id: row.id, number: firstNumber + index, invoice: row.invoice,
+          ...row.fields, recipientName, _id: row.id, number: firstNumber + index, ...(row.invoice ? { invoice: row.invoice } : {}),
           supplierId: actor._id, confirmationRequired: true, revision: 0, createdAt: now, updatedAt: now,
         };
         await supplyExpenses().insertOne(entry, { session });

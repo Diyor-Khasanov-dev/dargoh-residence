@@ -43,6 +43,18 @@ export default async function ApprovalsPage() {
                   ? <Link className="text-link" href={detail}>{request.title}</Link> : request.title}</h2>
                 <p className="field-help">{areas[request.scope]} · {request.operation === "edit" ? t.edit : t.approvalDelete} · {request.actorName}</p>
                 <p className="field-help">{date.format(request.requestedAt)}</p>
+                {request.reason && <div className="approval-reason">
+                  <strong>{t.approvalReason}</strong>
+                  <p>{request.reason}</p>
+                </div>}
+                {request.details && <details className="approval-record" open={request.status === "pending"}>
+                  <summary>{t.approvalRecord}</summary>
+                  <dl>
+                    <div><dt>{t.approvalRevision}</dt><dd>{request.revision}</dd></div>
+                    {request.details.map(({ label, value }) =>
+                      <div key={label}><dt>{t[label]}</dt><dd>{value}</dd></div>)}
+                  </dl>
+                </details>}
               </div>
               {request.status === "pending" ? (
                 <form action={decideApproval} className="finance-toolbar">

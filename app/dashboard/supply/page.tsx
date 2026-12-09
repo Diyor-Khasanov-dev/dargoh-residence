@@ -4,6 +4,7 @@ import { SupplyExcelFields } from "./excel-fields";
 import { findRequest, listApprovedOpenRequests } from "@/lib/request-data";
 import { ExcelLink, TableChoices } from "@/app/ui/table-controls";
 import { tablePage, tableUrl } from "@/lib/table-query";
+import { SupplyTotals } from "./totals";
 import { randomUUID } from "node:crypto";
 import { ChevronRight, ClipboardCheck, Plus, Search, Truck } from "lucide-react";
 import Link from "next/link";
@@ -41,6 +42,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const canEdit = actor.role === "supplier";
   const canVerify = actor.role === "warehouseman";
   const selection = typeof params.operation === "string" ? params.operation : undefined;
+  const showingTotals = selection === "totals";
   const adding = canEdit && selection === "new";
   const importing = canEdit && selection === "import";
   const managing = canEdit && selection?.startsWith("manage-");
@@ -60,7 +62,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const requestId = adding && typeof params.request === "string" ? params.request : undefined;
   const request = requestId && isWarehouseId(requestId) ? await findRequest(requestId, actor.role) : null;
   if (requestId && (!request || request.supplyId)) redirect(closeUrl);
-  if (selection && !adding && !importing && !selected) redirect(closeUrl);
+  if (selection && !adding && !importing && !showingTotals && !selected) redirect(closeUrl);
   const editTarget = selected && managing ? { scope: "supply" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
   const deleteTarget = editTarget && { ...editTarget, operation: "delete" as const };
   const [editApproval, deleteApproval, warehousemen] = await Promise.all([
@@ -117,7 +119,9 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
     <section aria-labelledby="supply-heading">
       <header className="dashboard-heading workers-heading">
         <div><h1 id="supply-heading" tabIndex={-1}>{t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
-        <div className="finance-toolbar"><ExcelLink href={tableUrl(`${supplyPath}/excel`, context)} label={t.excelExport} />
+        <div className="finance-toolbar"><Link id="supply-totals" href={url(page, "totals")} scroll={false}
+          className="button-link button-secondary">{t.supplyReportTotals}</Link>
+        <ExcelLink href={tableUrl(`${supplyPath}/excel`, context)} label={t.excelExport} />
         {canEdit && <Link id="supply-import" href={url(page, "import")} scroll={false} className="button-link button-secondary">{t.excelImport}</Link>}
         {canEdit && <Link id="supply-new" href={url(page, "new")} scroll={false} className="button-link button-primary">
           <Plus size={17} aria-hidden="true" /> {t.supplyAdd}
@@ -217,9 +221,10 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
         <span>{t.page} {page}</span>
         {entries.length > pageSize && <Link href={url(page + 1)} className="button-link button-secondary">{t.next}</Link>}
       </nav>}
-      {(selected || adding || importing) && (
-        <RouteDialog key={selection} title={importing ? t.excelImport : selected ? (managing ? t.supplyEdit : selected.product) : t.supplyAdd} closeLabel={t.close} closeUrl={closeUrl}
-          queryParam="operation" triggerId={request ? `supply-procure-${request._id}` : `supply-${selected?._id ?? (importing ? "import" : "new")}`} fallbackTriggerId="supply-heading">
+      {(selected || adding || importing || showingTotals) && (
+        <RouteDialog key={selection} title={showingTotals ? t.supplyReportTotals : importing ? t.excelImport : selected ? (managing ? t.supplyEdit : selected.product) : t.supplyAdd} closeLabel={t.close} closeUrl={closeUrl}
+          queryParam="operation" triggerId={showingTotals ? "supply-totals" : request ? `supply-procure-${request._id}` : `supply-${selected?._id ?? (importing ? "import" : "new")}`} fallbackTriggerId="supply-heading">
+          {showingTotals && <SupplyTotals entries={findSupply(actor, context)} locale={locale} showMoney={showMoney} />}
           {importing && <ExcelImport locale={locale} template={`${supplyPath}/excel?template=1`} help="excelSupplyHelp" submit={importSupply}>
             <SupplyExcelFields locale={locale} recipients={recipients} />
           </ExcelImport>}

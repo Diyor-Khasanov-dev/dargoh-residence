@@ -1,3 +1,5 @@
+export const approvalReasonLimit = 500;
+
 export const approvalsPath = "/dashboard/approvals";
 export type ApprovalTarget = {
   scope: "finance" | "supply" | "product" | "movement" | "request" | "debt" | "futurePayment" | "factory";

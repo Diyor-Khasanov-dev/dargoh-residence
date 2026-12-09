@@ -247,9 +247,8 @@ export const reads: readonly Endpoint[] = [
       if (query.template === "1") requireRole(account.role, accountants);
       return financeExport(request);
     }, "?method=transfer&sort=newest"),
-  read("debts/export", financeRoles, "Download one creditor’s filtered debt records, creditor payments and whole-account totals. The creditor parameter is required for a statement. template=1 is accountant-only.", ({ request, query, account }) => {
+  read("debts/export", financeRoles, "Download the sorted, filtered creditor list, or pass creditor for a detailed statement. template=1 is accountant-only.", ({ request, query, account }) => {
       if (query.template === "1") requireRole(account.role, accountants);
-      else if (!parseDebtQuery(query).creditor) throw new ApiError(400, "checkFields");
       return debtExport(request);
     }, "?creditor=Supplier&status=debtUnpaid"),
   read("future-payments/export", financeRoles, "Download matching payment plans. Filters match the plans list.", ({ request }) => paymentExport(request), "?status=paymentPlanned"),

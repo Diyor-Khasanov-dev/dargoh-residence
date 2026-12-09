@@ -80,7 +80,7 @@ export function SupplyForm({ id, entry, request, page, query, closeUrl, lockedRe
           onQuantityChange={linked ? undefined : setQuantity} />
       </div>}
       {transportFields.map(key => <div key={key} className="setting-row"><label htmlFor={`supply-${key}`}>{t[key]}</label>
-        <input id={`supply-${key}`} name={key} maxLength={transportFieldMaxLength[key]} defaultValue={entry?.transport?.[key]} />
+        <input id={`supply-${key}`} name={key} required={key === "registrationNumber"} maxLength={transportFieldMaxLength[key]} defaultValue={entry?.transport?.[key]} />
       </div>)}
       <MoneyFields id="supply-total" label={t.supplyTotal} locale={locale}
         initial={entry ? { amount: supplyAmount(entry).toString(), usdRate: entry.usdRate } : undefined} />
@@ -101,7 +101,7 @@ export function SupplyForm({ id, entry, request, page, query, closeUrl, lockedRe
         <label htmlFor="supply-invoice">{entry?.hasInvoice ? t.replaceInvoice : t.supplyInvoice}</label>
         <div className="field">
           <input id="supply-invoice" className="invoice-input" name="invoice" type="file" accept={invoiceTypes.join(",")}
-            required={!entry} aria-describedby="supply-invoice-hint"
+            aria-describedby="supply-invoice-hint"
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               const invalid = Boolean(file && (file.size > invoiceMaxBytes || !file.size ||

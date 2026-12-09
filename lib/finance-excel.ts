@@ -1,7 +1,7 @@
 import "server-only";
 
 import { excelDate, openWorkbook } from "./workbook-input";
-import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, paymentMethods } from "./finance";
+import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, paymentMethods, type Currency } from "./finance";
 import type { FinanceLedgerEntry } from "./finance-data";
 import { messages, type Locale } from "./messages";
 import { tableWorkbook } from "./table-export";
@@ -20,11 +20,13 @@ function totalHeaders(locale: Locale) {
   return [t.totalIncome, t.totalExpense, t.totalBalance].map((label) => `${label} (UZS)`);
 }
 
-export function excelMoney(minor: bigint) {
+export function excelMoney(minor: bigint, currency: Currency = "UZS") {
   const abs = minor < BigInt(0) ? -minor : minor;
   const value = (minor < BigInt(0) ? "-" : "") + amountField(abs.toString());
   // Excel keeps at most 15 significant decimal digits in a numeric cell.
-  return abs < BigInt("1000000000000000") ? Number(value) : value;
+  return abs < BigInt("1000000000000000")
+    ? { value: Number(value), numFmt: `#,##0.00 "${currency}"` }
+    : `${value} ${currency}`;
 }
 
 function ledgerHeaders(locale: Locale, legacy = false) {
@@ -48,7 +50,7 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
     let number = 0;
     for await (const entry of entries) {
       const { kind, currency, usdRate, amountUzs, balanceUzs } = entry;
-      const amount = currencyCell(BigInt(entry.amount), currency);
+      const amount = excelMoney(BigInt(entry.amount), currency);
       for (const key of ["totalLabel", entry.method]) {
         const group = totals.get(key)!;
         if (amountUzs !== null) group[kind] += BigInt(amountUzs);
@@ -56,7 +58,7 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
         else group.missingExpense = true;
       }
       yield [++number, entry.name, entry.date, kind === "income" ? amount : null, kind === "expense" ? amount : null,
-        balanceUzs === null ? "—" : currencyCell(BigInt(balanceUzs), "UZS"), entry.counterparty ?? "", t[entry.method],
+        balanceUzs === null ? "—" : excelMoney(BigInt(balanceUzs), "UZS"), entry.counterparty ?? "", t[entry.method],
         usdRate ? Number(rateField(usdRate)) : "", entry.paymentComment ?? ""];
     }
   }
@@ -64,16 +66,11 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
     footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale)], ...(["totalLabel", ...paymentMethods] as const).map(key => {
       const total = totals.get(key)!;
       return [t[key],
-        total.missingIncome ? "—" : currencyCell(total.income, "UZS"),
-        total.missingExpense ? "—" : currencyCell(total.expense, "UZS"),
-        total.missingIncome || total.missingExpense ? "—" : currencyCell(total.income - total.expense, "UZS")];
+        total.missingIncome ? "—" : excelMoney(total.income, "UZS"),
+        total.missingExpense ? "—" : excelMoney(total.expense, "UZS"),
+        total.missingIncome || total.missingExpense ? "—" : excelMoney(total.income - total.expense, "UZS")];
     })] : [],
   });
-}
-
-function currencyCell(minor: bigint, currency: "UZS" | "USD") {
-  const value = excelMoney(minor);
-  return typeof value === "number" ? { value, numFmt: `#,##0.00 "${currency}"` } : `${value} ${currency}`;
 }
 
 export async function readWorkbook(bytes: Buffer) {

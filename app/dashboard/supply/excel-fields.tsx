@@ -15,7 +15,7 @@ export function SupplyExcelFields({ locale, recipients }: { locale: Locale; reci
     </div>
     <div className="setting-row">
       <label htmlFor="excel-invoices">{t.excelInvoices}</label>
-      <input id="excel-invoices" name="invoices" type="file" accept="image/jpeg,image/png,image/webp" required multiple />
+      <input id="excel-invoices" name="invoices" type="file" accept="image/jpeg,image/png,image/webp" multiple />
     </div>
   </>;
 }
