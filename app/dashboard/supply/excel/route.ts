@@ -5,10 +5,9 @@ import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { unitScale } from "@/lib/quantity";
 import { findSupply, requireSupplier, requireSupplyAccess } from "@/lib/supply-data";
-import { supplyAmount, supplyMeasurements, supplyOrders, supplyStatuses, type SupplyExpense } from "@/lib/supply";
+import { supplyAmount, supplyMeasurements, supplyQuery, type SupplyExpense } from "@/lib/supply";
 import { supplySettlements } from "@/lib/supply-settlements";
 import { tableWorkbook } from "@/lib/table-export";
-import { tableOrder } from "@/lib/table-query";
 import { transportFields } from "@/lib/warehouse";
 
 const measures = ["kg", "meter", "liter", "cubicMeter", "pieces"] as const;
@@ -21,7 +20,7 @@ export async function GET(request: Request) {
   const actor = await requireSupplyAccess();
   const t = messages[await getLocale()];
   const query = new URL(request.url).searchParams;
-  const entries = findSupply(actor, tableOrder(supplyOrders, query.get("order")), tableOrder(supplyStatuses, query.get("status")));
+  const entries = findSupply(actor, supplyQuery(Object.fromEntries(query)));
   const showDebt = actor.role !== "warehouseman";
 
   async function* batchRows(batch: SupplyExpense[]) {
@@ -42,7 +41,7 @@ export async function GET(request: Request) {
         excelMoney(uzs), usd === null ? null : excelMoney(usd),
         ...(showDebt ? [debt?.methods.map(method => t[method]).join(", "), debt ? excelMoney(debt.paid) : null,
           debt ? excelMoney(debt.amount - debt.paid) : null] : []),
-        entry.note, entry.from, entry.recipientName, entry.invoice ? t.invoiceAttached : "", entry.debtId ? t.supplyPosted : entry.verifiedAt ? t.verified : t.unverified,
+        entry.note, entry.from, entry.recipientName, entry.invoice ? t.invoiceAttached : "", entry.verifiedAt ? t.verified : t.unverified,
       ];
     }
   }

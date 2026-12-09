@@ -13,6 +13,13 @@ export const activeRequest = { deletedAt: { $exists: false } } as const;
 export const unassignedRequest = { supplyId: { $exists: false } } as const;
 export const pendingRequest: Filter<WarehouseRequest> = { ...activeRequest, $or: [{ status: "pending" }, { status: { $exists: false } }] };
 
+export const approvedOpenRequest = { ...activeRequest, ...unassignedRequest, status: "approved" } as const;
+
+export function listApprovedOpenRequests(limit: number) {
+  return warehouseRequests().find(approvedOpenRequest, { projection: requestProjection })
+    .sort({ decidedAt: -1, createdAt: -1, _id: -1 }).limit(limit).toArray();
+}
+
 function visibleRequests(role: Role) {
   return { ...activeRequest, ...(role === "supplier" ? { status: "approved" as const } : {}) };
 }

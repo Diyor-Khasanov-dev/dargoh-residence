@@ -3,10 +3,11 @@ import "server-only";
 import { notFound, redirect } from "next/navigation";
 import type { Unit } from "./quantity";
 import type { SupplyExpense } from "./supply";
+import { factories } from "./warehouse-factories";
 import { supplyExpenses } from "./supply-data";
 import { getDatabase } from "./database";
 import { getSession } from "./session";
-import { canViewWarehouse, stockStatus, type warehouseView, type Movement, type MovementKind, type Product, type ProductSummary } from "./warehouse";
+import { canViewWarehouse, productName, scopedProductKey, stockStatus, type warehouseView, type Movement, type MovementKind, type Product, type ProductSummary } from "./warehouse";
 
 export async function requireWarehouseAccess() {
   const session = await getSession();
@@ -117,11 +118,32 @@ export function getMovementCounts(start: string, end: string) {
   ]).toArray();
 }
 
-export async function getStockUnits(nameKeys: string[]) {
-  const products = await warehouseProducts().find<{ nameKey: string; unit?: Unit }>({ nameKey: { $in: nameKeys } }, {
-    projection: { nameKey: 1, unit: 1 },
-  }).toArray();
-  return new Map(products.map(({ nameKey, unit }) => [nameKey, unit ?? "pieces"] as const));
+export async function getSupplyStockUnits(entries: SupplyExpense[]) {
+  const pending = entries.filter(entry => !entry.verifiedAt);
+  if (!pending.length) return new Map<string, Unit>();
+  const sellers = pending.flatMap(entry => {
+    const seller = entry.confirmationRequired && productName(entry.from);
+    return seller ? [seller.nameKey] : [];
+  });
+  const matchingFactories = sellers.length ? await factories().find({ nameKey: { $in: sellers } },
+    { projection: { nameKey: 1 } }).toArray() : [];
+  const factoryIds = new Map(matchingFactories.map(entry => [entry.nameKey, entry._id]));
+  const keys = pending.flatMap(entry => {
+    const product = productName(entry.product);
+    const seller = entry.confirmationRequired && productName(entry.from);
+    const factoryId = seller ? factoryIds.get(seller.nameKey) : undefined;
+    return product && (!entry.confirmationRequired || factoryId)
+      ? [{ id: entry._id, nameKey: scopedProductKey(product.nameKey, factoryId) }] : [];
+  });
+  if (!keys.length) return new Map<string, Unit>();
+  const products = await warehouseProducts().find<Pick<Product, "nameKey" | "unit">>(
+    { nameKey: { $in: keys.map(entry => entry.nameKey) } }, { projection: { nameKey: 1, unit: 1 } },
+  ).toArray();
+  const byKey = new Map(products.map(({ nameKey, unit }) => [JSON.stringify(nameKey), unit ?? "pieces"]));
+  return new Map(keys.flatMap(({ id, nameKey }) => {
+    const unit = byKey.get(JSON.stringify(nameKey));
+    return unit ? [[id, unit] as const] : [];
+  }));
 }
 
 export type WarehouseLedgerRow = Pick<Product, "name" | "unit" | "factoryId"> & {

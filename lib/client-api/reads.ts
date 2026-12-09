@@ -24,7 +24,7 @@ import { parsePaymentQuery, paymentStatus } from "../future-payments";
 import { findRequest, findRequests, pendingRequest, warehouseRequests } from "../request-data";
 import { availableWarehousemen, findSupply, supplierOverview, supplyExpenses, visibleSupply } from "../supply-data";
 import { supplySettlements } from "../supply-settlements";
-import { supplyOrders, supplyStatuses, supplyAmount, supplyMeasurements, type SupplyExpense } from "../supply";
+import { supplyQuery, supplyAmount, supplyMeasurements, type SupplyExpense } from "../supply";
 import { tableOrder } from "../table-query";
 import { factories } from "../warehouse-factories";
 import { getMovementCounts, getProduct, getProducts, warehouseLedger, warehouseRows } from "../warehouse-data";
@@ -182,11 +182,11 @@ export const reads: readonly Endpoint[] = [
       const page = pageNumber(query);
       return pageOf(await cursorPage(findRequests(account.role, tableOrder(requestOrders, query.order)), page), page);
     }, "?order=newest&page=1"),
-  read("supply", staff, "Read visible supplies with total and invoice URL. Scope is own supplies for suppliers and assigned supplies for warehousemen. Filter by status or order. Pass id for one supply.",
+  read("supply", staff, "Read visible supplies with total and invoice URL. Scope is own supplies for suppliers and assigned supplies for warehousemen. Search seller or product with q. Filter by status or order. Pass id for one supply.",
     async ({ query, account }) => {
       const page = pageNumber(query);
       const items = query.id ? [nonNull(await supplyExpenses().findOne({ ...visibleSupply(account), _id: recordId(query) }))]
-        : await cursorPage(findSupply(account, tableOrder(supplyOrders, query.order), tableOrder(supplyStatuses, query.status)), page);
+        : await cursorPage(findSupply(account, supplyQuery(query)), page);
       const settlements = await supplySettlements(account.role !== "warehouseman" ? items.flatMap(item => item.debtId ? [item.debtId] : []) : []);
       const visible = items.map(item => supplyInfo(item, item.debtId ? settlements.get(item.debtId) : undefined));
       return query.id ? visible[0] : pageOf(visible, page);
@@ -250,7 +250,7 @@ export const reads: readonly Endpoint[] = [
       return movementExport(request, { params: Promise.resolve({ id }) });
     }, "?id=<product-uuid>&kind=receipt"),
   read("requests/export", staff, "Download warehouse requests.", ({ request }) => requestExport(request), "?order=newest"),
-  read("supply/export", staff, "Download visible supplies with status and order filters. template=1 is supplier-only.", ({ request, account, query }) => {
+  read("supply/export", staff, "Download visible supplies with q, status, and order filters. template=1 is supplier-only.", ({ request, account, query }) => {
     if (query.template === "1") requireRole(account.role, suppliers);
     return depositExport(request);
   }, "?status=verified"),
