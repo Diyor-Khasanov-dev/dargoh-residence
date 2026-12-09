@@ -2,6 +2,7 @@
 
 import { MongoServerError } from "mongodb";
 import { revalidatePath } from "next/cache";
+import { supplyPath } from "@/lib/supply";
 import { completeMutation } from "@/lib/mutation-result";
 import { approvedMutation } from "@/lib/approval-data";
 import { approvalsPath } from "@/lib/approvals";
@@ -28,6 +29,7 @@ function readRevision(form: FormData) {
 function complete(form: FormData): never {
   const page = text(form, "page");
   revalidatePath(requestsPath);
+  revalidatePath(supplyPath);
   revalidatePath(approvalsPath);
   revalidatePath("/dashboard/notifications");
   completeMutation(requestsUrl(/^\d{1,5}$/.test(page) ? Math.max(1, Number(page)) : 1));

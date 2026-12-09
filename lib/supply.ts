@@ -1,3 +1,4 @@
+import { tableOrder } from "./table-query";
 import { financeMoney, type Currency } from "./finance";
 import type { MovementTransport } from "./warehouse";
 import type { Role } from "./workers";
@@ -45,7 +46,8 @@ export type SupplyExpense = {
   createdAt: Date;
   updatedAt: Date;
   invoice?: SupplyInvoice;
-  verifiedAt?: Date;
+  verifiedAt?: Date | null;
+  confirmationRequired?: true;
   stockProductId?: string;
   requestId?: string;
   deletedAt?: Date;
@@ -64,9 +66,13 @@ export function supplyMoney(value: bigint, locale: string, currency: Currency = 
   return financeMoney(locale)(value, currency);
 }
 
-export const supplyOrders = ["newest", "oldest", "name"] as const;
+export const supplyOrders = ["newest", "oldest", "name", "seller"] as const;
 export const supplyStatuses = ["verified", "unverified"] as const;
 
+export function supplyQuery(params: { q?: unknown; order?: unknown; status?: unknown }) {
+  const q = typeof params.q === "string" ? params.q.slice(0, 120).replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
+  return { q: q || undefined, order: tableOrder(supplyOrders, params.order), status: tableOrder(supplyStatuses, params.status) };
+}
 
 export function supplyMeasurements(entry: Pick<SupplyExpense, "quantity" | "unit" | "conversionUnit" | "factor">) {
   const values: Partial<Record<Unit, number>> = { [entry.unit]: entry.quantity };

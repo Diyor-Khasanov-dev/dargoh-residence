@@ -50,6 +50,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
       : t[currentDestination?.label ?? "dashboard"];
   const home = role === "director" ? financePath : "/dashboard";
   const notificationCount = useBadgeCount(canViewFinance(role) ? "/api/activity-count" : undefined);
+  const supplyRequestCount = useBadgeCount(role === "supplier" ? "/api/supply/request-count" : undefined);
   const links = destinations.filter(({ label }) => {
     if (label === "dashboard") return role !== "director";
     if (label === "workers" || label === "approvals") return role === "director";
@@ -85,6 +86,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
 
   function renderMenu(id: string, onNavigate?: () => void) {
     const badgeId = `${id}-approval-count`;
+    const supplyRequestId = `${id}-supply-request-count`;
     const unreadId = `${id}-notification-count`;
     return (
       <div id={id} className="sidebar-menu">
@@ -92,10 +94,12 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
           {links.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-label={t[label]} title={t[label]} onNavigate={onNavigate}
               aria-current={currentDestination?.href === href ? "page" : undefined}
-              aria-describedby={label === "approvals" ? badgeId : label === "notifications" && notificationCount > 0 ? unreadId : undefined}>
+              aria-describedby={label === "approvals" ? badgeId : label === "notifications" && notificationCount > 0 ? unreadId
+                : label === "supply" && supplyRequestCount > 0 ? supplyRequestId : undefined}>
               <span className="nav-icon">
                 <Icon aria-hidden="true" />
                 {label === "notifications" && <CountBadge id={unreadId} label={t.activityUnread} count={notificationCount} />}
+                {label === "supply" && <CountBadge id={supplyRequestId} label={t.approvedSupplyRequests} count={supplyRequestCount} />}
                 {label === "approvals" && <ApprovalBadge id={badgeId} label={t.approvalPending} />}
               </span>
               <span className="sidebar-label">{t[label]}</span>

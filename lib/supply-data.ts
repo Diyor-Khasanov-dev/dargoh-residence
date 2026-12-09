@@ -5,7 +5,7 @@ import type { Sort } from "mongodb";
 import { notFound, redirect } from "next/navigation";
 import { authCollections, getDatabase } from "./database";
 import { getSession } from "./session";
-import { canViewSupply, type SupplyExpense } from "./supply";
+import { canViewSupply, type SupplyExpense, type supplyQuery } from "./supply";
 import { employmentToday, type Role } from "./workers";
 
 export function supplyExpenses() {
@@ -72,11 +72,14 @@ export async function supplierOverview(actor: { _id: string; role: "supplier" })
 }
 
 
-export function findSupply(actor: { _id: string; role: Role }, order?: string, status?: "verified" | "unverified") {
+export function findSupply(actor: { _id: string; role: Role }, { order, status, q }: ReturnType<typeof supplyQuery>) {
   const sort: Sort = order === "name" ? { product: 1, date: -1, _id: -1 }
-    : order === "oldest" ? { date: 1, number: 1, _id: 1 } : { date: -1, number: -1, _id: -1 };
+    : order === "seller" ? { from: 1, date: -1, _id: -1 }
+      : order === "oldest" ? { date: 1, number: 1, _id: 1 } : { date: -1, number: -1, _id: -1 };
+  const search = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : undefined;
   return supplyExpenses().find({
     ...visibleSupply(actor),
     ...(status === "verified" ? { verifiedAt: { $type: "date" } } : status === "unverified" ? { verifiedAt: { $not: { $type: "date" } } } : {}),
+    ...(search ? { $or: [{ product: search }, { from: search }] } : {}),
   }).sort(sort);
 }

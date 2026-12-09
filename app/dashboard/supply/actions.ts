@@ -10,8 +10,9 @@ import { debts } from "@/lib/debt-data";
 import { debtsPath } from "@/lib/debts";
 import { ensureFactoryIndex, factories } from "@/lib/warehouse-factories";
 import { ensureProductIndex, warehouseProducts } from "@/lib/warehouse-data";
-import { getDatabase } from "@/lib/database";
+import { databaseTransaction, getDatabase } from "@/lib/database";
 import { messages } from "@/lib/messages";
+import { tableUrl } from "@/lib/table-query";
 import { operationRows, supplyImportBytes, type OperationImportState } from "@/lib/operation-workbook";
 import { activeRequest, unassignedRequest, warehouseRequests } from "@/lib/request-data";
 import { requestsPath } from "@/lib/warehouse-requests";
@@ -19,7 +20,7 @@ import { parseOperationAmount, toUzsMinorUnits } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { parseQuantity, stockQuantity, units, unitScale } from "@/lib/quantity";
 import { getRecipient, nextSupplyNumber, requireSupplier, requireSupplyAccess, supplyExpenses } from "@/lib/supply-data";
-import { supplyAmount, supplyPath, supplyTotal, supplyUrl, type SupplyExpense, type SupplyInvoice } from "@/lib/supply";
+import { supplyAmount, supplyPath, supplyTotal, supplyQuery, type SupplyExpense, type SupplyInvoice } from "@/lib/supply";
 import { deleteInvoice, prepareInvoice, uploadInvoice } from "@/lib/supply-invoices";
 import { appendStock, removeSupplyStock, stockTransaction } from "@/lib/stock-write";
 import { isWarehouseId, movementTransport, productName, scopedProductKey, warehousePath, warehouseRegistrationPrefix } from "@/lib/warehouse";
@@ -49,14 +50,16 @@ function refreshSupply() {
 function complete(form: FormData): never {
   refreshSupply();
   const page = text(form, "page");
-  completeMutation(supplyUrl(/^\d{1,5}$/.test(page) ? Math.max(1, Number(page)) : 1));
+  completeMutation(tableUrl(supplyPath, { ...supplyQuery(Object.fromEntries(form)), page: /^\d{1,5}$/.test(page) ? Math.max(1, Number(page)) : 1 }));
 }
 
 class SupplyConflict extends Error {
   constructor(readonly code: MessageKey) { super(code); }
 }
 
-async function postSupply(entry: SupplyExpense, actor: Awaited<ReturnType<typeof requireSupplier>>, session: ClientSession, retainedProduct?: string) {
+async function postSupply(entry: SupplyExpense, actor: NonNullable<Awaited<ReturnType<typeof requireSupplyAccess>>>, session: ClientSession,
+  options: { retainedProduct?: string; conversion?: { factor: string; unit: string } } = {}) {
+  const { retainedProduct, conversion } = options;
   const seller = productName(entry.from);
   const material = productName(entry.product);
   if (!seller || !material) throw new SupplyConflict("checkFields");
@@ -78,7 +81,7 @@ async function postSupply(entry: SupplyExpense, actor: Awaited<ReturnType<typeof
     stock = await appendStock(material, entry.unit, {
       id: entry._id, supplyId: entry._id, kind: "receipt", quantity: entry.quantity,
       day: entry.date, createdAt: now, createdBy: actor._id, transport: entry.transport,
-    }, session, keepSourceUnit ? "" : entry.factor, keepSourceUnit ? "" : entry.conversionUnit ?? "", factory._id);
+    }, session, keepSourceUnit ? "" : conversion?.factor ?? entry.factor, keepSourceUnit ? "" : conversion?.unit ?? entry.conversionUnit ?? "", factory._id);
     if ("error" in stock) throw new SupplyConflict(stock.error);
   }
   const original = supplyAmount(entry);
@@ -104,7 +107,7 @@ async function postSupply(entry: SupplyExpense, actor: Awaited<ReturnType<typeof
   await recordActivity(actor, { area: "warehouse", change: retainedProduct ? "activityEdited" : stock.created ? "activityMinimumRequired" : "activityReceived",
     title: stock.name, productId: stock.productId }, session);
   await recordActivity(actor, { area: "debts", change: "activityCreated", title: entry.product, debtId: entry._id }, session);
-  return { stockProductId: stock.productId, verifiedAt: now, debtId: entry._id };
+  return { stockProductId: stock.productId, debtId: entry._id };
 }
 
 export async function saveSupply(_previous: State, form: FormData): Promise<State> {
@@ -143,17 +146,18 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
 
   let uploaded: SupplyInvoice | undefined;
   try {
-    const recipient = await getRecipient(recipientId);
-    if (!recipient?.fullName) return { error: "warehouseRecipientUnavailable" };
-
     const records = supplyExpenses();
+    const prior = await records.findOne({ _id });
+    const confirmed = editing && prior?.supplierId === actor._id && prior.verifiedAt ? prior : undefined;
+    if (confirmed && confirmed.recipientId !== recipientId) return { error: "supplyRecipientLocked" };
+    const recipientName = confirmed?.recipientName ?? (await getRecipient(recipientId))?.fullName;
+    if (!recipientName) return { error: "warehouseRecipientUnavailable" };
     const now = new Date();
-    const fields = { date, product, from, recipientId, recipientName: recipient.fullName, unit, quantity,
+    const fields = { date, product, from, recipientId, recipientName, unit, quantity,
       price: unitPrice.toString(), totalAmount: total.toString(), transport, note, factor, conversionUnit: conversionUnit ?? null };
     const currency = price.currency === "USD" ? { currency: "USD" as const, usdRate: price.usdRate } : {};
     const identity = { _id, supplierId: actor._id, ...active };
     const editTarget = revision !== null ? { scope: "supply" as const, id: _id, revision, operation: "edit" as const } : null;
-    const prior = await records.findOne({ _id });
     if (transport.registrationNumber?.toUpperCase().startsWith(warehouseRegistrationPrefix)
         && transport.registrationNumber !== prior?.transport?.registrationNumber) return { error: "checkFields" };
     if (editTarget && (prior?.supplierId !== actor._id || prior.revision !== editTarget.revision)) {
@@ -169,8 +173,10 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
       return { error: "approvalStale" };
     }
     const retryFilter = { ...identity, ...fields, ...(price.usdRate ? currency : { currency: { $ne: "USD" as const } }), requestId: requestId || { $exists: false }, revision: 0, "invoice.digest": prepared?.digest };
-    await ensureFactoryIndex();
-    await ensureProductIndex();
+    if (editTarget && prior?.verifiedAt) {
+      await ensureFactoryIndex();
+      await ensureProductIndex();
+    }
     if (!editTarget && prior) {
       if (!await records.findOne(retryFilter, { projection: { _id: 1 } })) return { error: "approvalStale" };
     } else {
@@ -184,18 +190,22 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
       }
       if (editTarget) {
         const error = await approvedMutation(actor._id, editTarget, async (session) => {
-          if (!prior) throw new SupplyConflict("approvalStale");
-          const retainedProduct = prior.debtId && prior.product === product && prior.from === from &&
-            prior.unit === unit && prior.quantity === quantity && (prior.factor ?? "") === factor &&
-            (prior.conversionUnit ?? null) === (conversionUnit ?? null) ? prior.stockProductId : undefined;
-          if (prior.stockProductId && !retainedProduct) {
-            const removed = await removeSupplyStock(prior.stockProductId, _id, session);
+          const current = await records.findOne({ ...identity, revision: editTarget.revision }, { session });
+          if (!current) throw new SupplyConflict("approvalStale");
+          if (current.verifiedAt && current.recipientId !== recipientId) throw new SupplyConflict("supplyRecipientLocked");
+          const retainedProduct = current.debtId && current.product === product && current.from === from &&
+            current.unit === unit && current.quantity === quantity && (current.factor ?? "") === factor &&
+            (current.conversionUnit ?? null) === (conversionUnit ?? null) ? current.stockProductId : undefined;
+          if (current.stockProductId && !retainedProduct) {
+            const removed = await removeSupplyStock(current.stockProductId, _id, session);
             if (removed.error) throw new SupplyConflict(removed.error);
             await recordActivity(actor, {
-              area: "warehouse", change: "activityReversed", title: removed.name, productId: prior.stockProductId,
+              area: "warehouse", change: "activityReversed", title: removed.name, productId: current.stockProductId,
             }, session);
           }
-          const posting = await postSupply({ ...prior, ...fields, ...currency, currency: price.currency, usdRate: price.usdRate }, actor, session, retainedProduct);
+          const posting = current.verifiedAt ? await postSupply({
+            ...current, ...fields, currency: price.currency, usdRate: price.usdRate,
+          }, actor, session, { retainedProduct }) : {};
           const result = await records.updateOne({ ...identity, revision: editTarget.revision }, {
             $set: { ...fields, ...currency, ...posting, ...(uploaded ? { invoice: uploaded } : {}), updatedAt: now },
             $unset: { ...(price.usdRate ? {} : { currency: "", usdRate: "" }) }, $inc: { revision: 1 },
@@ -212,17 +222,16 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
         try {
           const record = {
             ...fields, ...currency, invoice: uploaded, _id, number: await nextSupplyNumber(), supplierId: actor._id,
-            ...(requestId ? { requestId } : {}), revision: 0, createdAt: now, updatedAt: now,
+            ...(requestId ? { requestId } : {}), confirmationRequired: true as const, revision: 0, createdAt: now, updatedAt: now,
           };
-          const saved = await stockTransaction(async session => {
+          const saved = await databaseTransaction(async session => {
             if (requestId) {
               const claim = await warehouseRequests().updateOne({ ...requestMatch, ...unassignedRequest }, {
                 $set: { supplyId: _id }, $inc: { revision: 1 },
               }, { session });
               if (!claim.matchedCount) return false;
             }
-            const posting = await postSupply(record, actor, session);
-            await records.insertOne({ ...record, ...posting }, { session });
+            await records.insertOne(record, { session });
             return true;
           });
           if (!saved) {
@@ -287,6 +296,21 @@ export async function deleteSupply(_previous: State, form: FormData): Promise<St
   complete(form);
 }
 
+async function receiveLegacySupply(expense: SupplyExpense, actor: NonNullable<Awaited<ReturnType<typeof requireSupplyAccess>>>,
+  session: ClientSession, factor: string, unit: string) {
+  const name = productName(expense.product);
+  if (!name) throw new SupplyConflict("checkFields");
+  const result = await appendStock(name, expense.unit, {
+    id: expense._id, supplyId: expense._id, kind: "receipt", quantity: expense.quantity,
+    day: employmentToday(), createdAt: new Date(), createdBy: actor._id,
+  }, session, factor, unit);
+  if ("error" in result) throw new SupplyConflict(result.error);
+  await recordActivity(actor, {
+    area: "warehouse", change: result.created ? "activityMinimumRequired" : "activityReceived", title: result.name, productId: result.productId,
+  }, session);
+  return { stockProductId: result.productId };
+}
+
 export async function verifySupply(_previous: State, form: FormData): Promise<State> {
   const actor = await requireSupplyAccess();
   const _id = text(form, "id");
@@ -295,28 +319,25 @@ export async function verifySupply(_previous: State, form: FormData): Promise<St
 
   try {
     const now = new Date();
+    await ensureFactoryIndex();
     const error = await stockTransaction(async (session) => {
       const records = supplyExpenses();
-      const target = { _id, revision, recipientId: actor._id, verifiedAt: { $exists: false }, ...active };
+      const target = { _id, revision, recipientId: actor._id, verifiedAt: null, ...active };
       const expense = await records.findOne(target, { session });
       if (!expense) return "approvalStale";
-      const name = productName(expense.product);
-      if (!name) return "checkFields";
-      const result = await appendStock(name, expense.unit, {
-        id: _id, supplyId: _id, kind: "receipt", quantity: expense.quantity,
-        day: employmentToday(), createdAt: now, createdBy: actor._id,
-      }, session, text(form, "factor"), text(form, "conversionUnit"));
-      if ("error" in result) return result.error;
+      const factor = text(form, "factor");
+      const unit = text(form, "conversionUnit");
+      const posting = expense.confirmationRequired
+        ? await postSupply(expense, actor, session, { conversion: factor || unit ? { factor, unit } : undefined })
+        : await receiveLegacySupply(expense, actor, session, factor, unit);
       const updated = await records.updateOne(target, {
-        $set: { verifiedAt: now, updatedAt: now, stockProductId: result.productId }, $inc: { revision: 1 },
+        $set: { ...posting, verifiedAt: now, updatedAt: now }, $inc: { revision: 1 },
       }, { session });
-      if (!updated.matchedCount) throw new Error("Supply changed during receipt");
-      await recordActivity(actor, {
-        area: "warehouse", change: result.created ? "activityMinimumRequired" : "activityReceived", title: result.name, productId: result.productId,
-      }, session);
+      if (!updated.matchedCount) throw new SupplyConflict("approvalStale");
     });
     if (error) return { error };
   } catch (error) {
+    if (error instanceof SupplyConflict) return { error: error.code };
     console.error("Supply verification failed", error instanceof Error ? error.name : "Unknown error");
     return { error: "saveError" };
   }
@@ -392,7 +413,6 @@ export async function importSupply(_previous: OperationImportState, form: FormDa
   let uploading = false;
   try {
     if (await imports.findOne({ _id })) return { error: "excelDuplicate" };
-    await ensureFactoryIndex();
     uploading = true;
     const results = await Promise.allSettled(entries.map(entry => uploadInvoice(invoices.get(entry.invoiceName)!).then(invoice => {
       uploads.push(invoice);
@@ -408,16 +428,15 @@ export async function importSupply(_previous: OperationImportState, form: FormDa
     uploading = false;
     const firstNumber = await nextSupplyNumber(records.length) - records.length + 1;
     const now = new Date();
-    await stockTransaction(async session => {
+    await databaseTransaction(async session => {
       await imports.insertOne({ _id, attempt, importedAt: now }, { session });
       for (const [index, row] of records.entries()) {
         line = row.line;
         const entry: SupplyExpense = {
           ...row.fields, recipientName, _id: row.id, number: firstNumber + index, invoice: row.invoice,
-          supplierId: actor._id, revision: 0, createdAt: now, updatedAt: now,
+          supplierId: actor._id, confirmationRequired: true, revision: 0, createdAt: now, updatedAt: now,
         };
-        const posting = await postSupply(entry, actor, session);
-        await supplyExpenses().insertOne({ ...entry, ...posting }, { session });
+        await supplyExpenses().insertOne(entry, { session });
       }
     });
   } catch (error) {
