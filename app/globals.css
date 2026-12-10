@@ -1334,3 +1334,6 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 .approval-record dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: .5rem 1rem; margin-top: .5rem; }
 .approval-record dl > div { min-width: 0; overflow-wrap: anywhere; }
 .approval-record dt { color: var(--muted); font-size: .8rem; }
+
+.supplier-permissions-list { list-style: none; padding: 0; }
+.supplier-permissions-list .supplier-permission-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: .55rem; }

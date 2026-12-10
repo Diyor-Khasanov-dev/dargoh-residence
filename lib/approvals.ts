@@ -9,3 +9,6 @@ export type ApprovalTarget = {
   operation: "edit" | "delete";
 };
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "used";
+
+export const supplierPermissionsPath = "/dashboard/ruxsatnomalar";
+export const supplierPermissionReadEvent = "supplier-permissions-read";

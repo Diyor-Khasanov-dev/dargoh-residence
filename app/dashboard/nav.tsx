@@ -1,13 +1,13 @@
 "use client";
 
-import { Bell, CalendarClock, ClipboardCheck, HandCoins, ClipboardList, Truck, LayoutDashboard, LogOut, Menu, PanelLeftClose, UserRound, UsersRound, WalletCards, Warehouse, X } from "lucide-react";
+import { Bell, CalendarClock, ClipboardCheck, HandCoins, ClipboardList, Truck, LayoutDashboard, LogOut, Menu, FileCheck2, PanelLeftClose, UserRound, UsersRound, WalletCards, Warehouse, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { WorkerProfile } from "./worker-profile";
 import { ApprovalBadge, CountBadge, NotificationBell, useBadgeCount } from "./approvals/badge";
-import { approvalsPath } from "@/lib/approvals";
+import { approvalsPath, supplierPermissionReadEvent, supplierPermissionsPath } from "@/lib/approvals";
 import { signOut } from "./sign-out";
 
 import { messages, type Locale } from "@/lib/messages";
@@ -28,6 +28,7 @@ const destinations = [
   { href: futurePaymentsPath, label: "futurePayments", icon: CalendarClock },
   { href: warehousePath, label: "warehouse", icon: Warehouse },
   { href: supplyPath, label: "supply", icon: Truck },
+  { href: supplierPermissionsPath, label: "supplierPermissions", icon: FileCheck2 },
   { href: requestsPath, label: "requests", icon: ClipboardList },
   { href: approvalsPath, label: "approvals", icon: ClipboardCheck },
   { href: notificationsPath, label: "notifications", icon: Bell },
@@ -51,7 +52,10 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
   const home = role === "director" ? financePath : "/dashboard";
   const notificationCount = useBadgeCount(canViewFinance(role) ? "/api/activity-count" : undefined);
   const supplyRequestCount = useBadgeCount(role === "supplier" ? "/api/supply/request-count" : undefined);
+  const unreadPermissions = useBadgeCount(role === "supplier" ? "/api/supply/permission-count" : undefined, supplierPermissionReadEvent);
+  const permissionCount = pathname === supplierPermissionsPath ? 0 : unreadPermissions;
   const links = destinations.filter(({ label }) => {
+    if (label === "supplierPermissions") return role === "supplier";
     if (label === "dashboard") return role !== "director";
     if (label === "workers" || label === "approvals") return role === "director";
     if (label === "notifications") return canViewFinance(role);
@@ -87,19 +91,22 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
   function renderMenu(id: string, onNavigate?: () => void) {
     const badgeId = `${id}-approval-count`;
     const supplyRequestId = `${id}-supply-request-count`;
+    const permissionId = `${id}-supplier-permission-count`;
     const unreadId = `${id}-notification-count`;
     return (
       <div id={id} className="sidebar-menu">
         <nav className="dashboard-nav" aria-label={t.dashboard}>
           {links.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href} aria-label={t[label]} title={t[label]} onNavigate={onNavigate}
+            <Link key={href} href={href} aria-label={t[label]} title={t[label]} onNavigate={onNavigate} prefetch={label === "supplierPermissions" ? false : undefined}
               aria-current={currentDestination?.href === href ? "page" : undefined}
               aria-describedby={label === "approvals" ? badgeId : label === "notifications" && notificationCount > 0 ? unreadId
-                : label === "supply" && supplyRequestCount > 0 ? supplyRequestId : undefined}>
+                : label === "supply" && supplyRequestCount > 0 ? supplyRequestId
+                  : label === "supplierPermissions" && permissionCount > 0 ? permissionId : undefined}>
               <span className="nav-icon">
                 <Icon aria-hidden="true" />
                 {label === "notifications" && <CountBadge id={unreadId} label={t.activityUnread} count={notificationCount} />}
                 {label === "supply" && <CountBadge id={supplyRequestId} label={t.approvedSupplyRequests} count={supplyRequestCount} />}
+                {label === "supplierPermissions" && <CountBadge id={permissionId} label={t.supplierPermissionsUnread} count={permissionCount} />}
                 {label === "approvals" && <ApprovalBadge id={badgeId} label={t.approvalPending} />}
               </span>
               <span className="sidebar-label">{t[label]}</span>
