@@ -4,18 +4,20 @@ import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 
-export function useBadgeCount(endpoint?: string) {
+export function useBadgeCount(endpoint?: string, refreshEvent?: string) {
   const [count, setCount] = useState(0);
   const path = usePathname();
   useEffect(() => {
     if (!endpoint) return;
     const controller = new AbortController();
+    let latestRequest = 0;
     const refresh = async () => {
+      const requestId = ++latestRequest;
       try {
         const response = await fetch(endpoint, { signal: controller.signal });
         if (!response.ok) return;
         const { count: next } = await response.json();
-        if (!controller.signal.aborted && Number.isSafeInteger(next) && next >= 0) {
+        if (!controller.signal.aborted && requestId === latestRequest && Number.isSafeInteger(next) && next >= 0) {
           setCount(next);
         }
       } catch {
@@ -25,8 +27,13 @@ export function useBadgeCount(endpoint?: string) {
 
     void refresh();
     const timer = window.setInterval(refresh, 15000);
-    return () => { controller.abort(); window.clearInterval(timer); };
-  }, [endpoint, path]);
+    if (refreshEvent) window.addEventListener(refreshEvent, refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      if (refreshEvent) window.removeEventListener(refreshEvent, refresh);
+    };
+  }, [endpoint, path, refreshEvent]);
 
   return count;
 }

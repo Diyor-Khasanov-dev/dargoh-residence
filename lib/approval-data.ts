@@ -16,6 +16,7 @@ export type Approval = ApprovalTarget & {
   requestedAt: Date;
   decidedAt?: Date;
   usedAt?: Date;
+  supplierReadAt?: Date;
 };
 
 export function approvals() {
