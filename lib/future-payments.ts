@@ -18,7 +18,7 @@ export function parsePaymentQuery(params: Record<string, unknown>) {
   const amount = (key: string) => paymentAmountBound(text(key)) !== null ? text(key) : "";
   return {
     page: /^\d{1,5}$/.test(text("page")) ? Math.max(1, Number(text("page"))) : 1,
-    q: text("q").slice(0, 80), category: text("category").slice(0, 80),
+    q: text("q").slice(0, 80), purpose: text("purpose").slice(0, 120), category: text("category").slice(0, 80),
     from: date("from"), to: date("to"), min: amount("min"), max: amount("max"),
     order: tableOrder(futurePaymentOrders, params.order),
     method: paymentMethods.find((value) => value === params.method),

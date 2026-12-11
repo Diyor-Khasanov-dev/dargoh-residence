@@ -1,7 +1,7 @@
 import "server-only";
 
 import { excelDate, openWorkbook } from "./workbook-input";
-import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, paymentMethods, type Currency, type OpeningBalances } from "./finance";
+import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, paymentMethods, financeSummary, type Currency, type FinanceTotals, type OpeningBalances } from "./finance";
 import type { FinanceLedgerEntry } from "./finance-data";
 import { messages, type Locale } from "./messages";
 import { tableWorkbook } from "./table-export";
@@ -35,7 +35,7 @@ function ledgerHeaders(locale: Locale, legacy = false) {
     ...(legacy ? [t.currency] : []), t.counterparty, t.paymentMethod, t.usdRate, t.paymentComment];
 }
 
-export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale, opening?: OpeningBalances) {
+export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale, accountBalance?: { totals: FinanceTotals; opening: OpeningBalances }) {
   const t = messages[locale];
   const totals = new Map(["totalLabel", ...paymentMethods].map(key => [key, {
     income: BigInt(0), expense: BigInt(0), missingIncome: false, missingExpense: false,
@@ -65,11 +65,13 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
   return tableWorkbook(request, entries ? "dargoh-finance" : "dargoh-finance-template", t.finance, columns, rows(), {
     footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale)], ...(["totalLabel", ...paymentMethods] as const).map(key => {
       const total = totals.get(key)!;
-      const carried = opening ? key === "totalLabel" ? opening.cash + opening.transfer + opening.other : opening[key] : BigInt(0);
+      const balance = accountBalance
+        ? financeSummary(accountBalance.totals, "balance", key === "totalLabel" ? paymentMethods : [key], accountBalance.opening)
+        : total.missingIncome || total.missingExpense ? null : total.income - total.expense;
       return [t[key],
         total.missingIncome ? "—" : excelMoney(total.income, "UZS"),
         total.missingExpense ? "—" : excelMoney(total.expense, "UZS"),
-        total.missingIncome || total.missingExpense ? "—" : excelMoney(total.income - total.expense + carried, "UZS")];
+        balance === null ? "—" : excelMoney(balance, "UZS")];
     })] : [],
   });
 }

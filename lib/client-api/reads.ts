@@ -17,8 +17,8 @@ import { approvals } from "../approval-data";
 import { authCollections } from "../database";
 import { activeDebt, creditorAccount, creditorPayments, findDebtPayments, debts, findDebts, listCreditors, type DebtRecord } from "../debt-data";
 import { debtAmounts, parseDebtQuery } from "../debts";
-import { financeSummary, financeSummaryBounds, parseFinanceQuery, paymentMethods } from "../finance";
-import { financeTotals, findFinance, getLegacyUsdRate, getOpeningBalances, listFinanceLedger } from "../finance-data";
+import { financeSummary, parseFinanceQuery, paymentMethods } from "../finance";
+import { financeSummaryData, findFinance, getLegacyUsdRate, listFinanceLedger } from "../finance-data";
 import { findPayments, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
 import { findRequest, findRequests, pendingRequest, warehouseRequests } from "../request-data";
@@ -89,26 +89,22 @@ export const reads: readonly Endpoint[] = [
   read("profile", signedInRoles, "Read your identity, role and profile revision.", ({ account }) => ({
     id: account._id, fullName: account.fullName ?? null, username: account.username ?? "director", role: account.role, revision: account.revision ?? null,
   })),
-  read("finance", ledgerRoles, "Read individual dated ledger entries with chronological UZS balances across the filtered results. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
+  read("finance", ledgerRoles, "Read individual dated ledger entries with chronological UZS balances across the full ledger. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
     async ({ query, locale }) => {
       const rate = await getLegacyUsdRate();
       if (query.id) return nonNull(await findFinance(recordId(query), rate));
       const page = pageNumber(query);
       return pageOf(await listFinanceLedger({ ...parseFinanceQuery(query), page }, pageSize, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", rate), page);
     }, "?method=transfer&sort=newest&start=2026-12-01&end=2026-12-05&page=1"),
-  read("finance/summary", ledgerRoles, "Get UZS income, expenses and net balance by payment method and overall. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
+  read("finance/summary", ledgerRoles, "Get filtered UZS income and expenses and the current balance by payment method and overall. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
     async ({ query }) => {
       const parsed = parseFinanceQuery(query);
-      const bounds = financeSummaryBounds(parsed, employmentToday());
-      const [groups, opening] = await Promise.all([
-        getLegacyUsdRate().then(rate => financeTotals(bounds, rate)),
-        bounds ? undefined : getOpeningBalances(),
-      ]);
+      const { totals, filteredTotals, opening } = await financeSummaryData(parsed, await getLegacyUsdRate());
       function summarize(methods: readonly typeof paymentMethods[number][]) {
         return {
-          income: financeSummary(groups, "income", methods),
-          expense: financeSummary(groups, "expense", methods),
-          balance: financeSummary(groups, "balance", methods, opening),
+          income: financeSummary(filteredTotals, "income", methods),
+          expense: financeSummary(filteredTotals, "expense", methods),
+          balance: financeSummary(totals, "balance", methods, opening),
         };
       }
       return { period: parsed.period, currency: "UZS", totals: summarize(paymentMethods),

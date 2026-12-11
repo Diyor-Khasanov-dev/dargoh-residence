@@ -1,27 +1,69 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useEffect, useState, type FormEvent } from "react";
 import { Dropdown } from "@/app/ui/dropdown";
 import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
 import { paymentMethods, type PaymentMethod } from "@/lib/finance";
-import { futurePaymentsPath, paymentStatuses, type PaymentQuery } from "@/lib/future-payments";
+import { futurePaymentsPath, paymentStatuses, paymentUrl, type PaymentQuery } from "@/lib/future-payments";
 import { messages, type Locale } from "@/lib/messages";
 import { manageFuturePayment, saveFuturePayment } from "./actions";
 
 const methodChoices = (locale: Locale) => paymentMethods.map((value) => ({ value, label: messages[locale][value] }));
 
-export function PaymentFilters({ query, locale }: { query: PaymentQuery; locale: Locale }) {
+type PaymentSuggestion = { _id: string; purpose: string; payee: string };
+
+export function PaymentFilters({ query, locale, purposes, overdue }: {
+  query: PaymentQuery; locale: Locale; purposes: string[]; overdue: number;
+}) {
   const t = messages[locale];
   const [method, setMethod] = useState<string>(query.method ?? "all");
   const [status, setStatus] = useState<string>(query.status ?? "all");
+  const [purpose, setPurpose] = useState(query.purpose);
+  const [search, setSearch] = useState(query.q);
+  const [matches, setMatches] = useState<{ term: string; items: PaymentSuggestion[] }>();
+  const term = search.trim();
+  useEffect(() => {
+    if (!term) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/future-payment-search?${new URLSearchParams({ q: term })}`, { signal: controller.signal });
+        if (!response.ok || controller.signal.aborted) return;
+        const items: PaymentSuggestion[] = await response.json();
+        if (!controller.signal.aborted) setMatches({ term, items });
+      } catch {
+        // Submitting the filter remains available when suggestions fail.
+      }
+    }, 200);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [term]);
+  const listedPurposes = query.purpose && !purposes.includes(query.purpose) ? [query.purpose, ...purposes] : purposes;
   return (
     <form action={futurePaymentsPath} className="payment-filters">
-      <label className="field">{t.paymentSearch}<input name="q" defaultValue={query.q} maxLength={80} /></label>
+      <div className="field">
+        <label htmlFor="payment-search">{t.paymentSearch}</label>
+        <input id="payment-search" name="q" type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={80} />
+        {term && matches?.term === term && <div className="payment-search-results" aria-live="polite">
+          {matches.items.length ? <ul aria-label={t.paymentSearchResults}>
+            {matches.items.map(item => <li key={item._id}>
+              <Link href={paymentUrl({ ...query, page: 1, q: term, purpose: "" }, item._id)}>
+                <strong>{item.purpose}</strong><span>{item.payee}</span>
+              </Link>
+            </li>)}
+          </ul> : <p className="field-help">{t.paymentNoMatches}</p>}
+        </div>}
+      </div>
+      <div className="field"><label htmlFor="payment-purpose-filter">{t.paymentPurpose}</label>
+        <Dropdown id="payment-purpose-filter" value={purpose ? `purpose:${purpose}` : "all"}
+          onChange={value => setPurpose(value === "all" ? "" : value.slice(8))}
+          options={[{ value: "all", label: t.paymentAllPurposes }, ...listedPurposes.map(label => ({ value: `purpose:${label}`, label }))]} />
+        {purpose && <input type="hidden" name="purpose" value={purpose} />}
+      </div>
       <label className="field">{t.paymentCategory}<input name="category" defaultValue={query.category} maxLength={80} /></label>
       <div className="field"><label htmlFor="payment-status-filter">{t.status}</label>
         <Dropdown id="payment-status-filter" name="status" value={status} onChange={setStatus}
-          options={[{ value: "all", label: t.paymentAllStatuses }, ...paymentStatuses.map((value) => ({ value, label: t[value] }))]} />
+          options={[{ value: "all", label: t.paymentAllStatuses }, ...paymentStatuses.map((value) => ({ value, label: value === "paymentOverdue" ? `${t[value]} · ${overdue}` : t[value] }))]} />
       </div>
       <div className="field"><label htmlFor="planned-method-filter">{t.paymentMethod}</label>
         <Dropdown id="planned-method-filter" name="method" value={method} onChange={setMethod}
@@ -34,7 +76,7 @@ export function PaymentFilters({ query, locale }: { query: PaymentQuery; locale:
       {query.order && <input type="hidden" name="order" value={query.order} />}
       <div className="payment-filter-actions">
         <button type="submit" className="button-primary">{t.apply}</button>
-        {(query.q || query.category || query.status || query.method || query.from || query.to || query.min || query.max) &&
+        {(query.q || query.purpose || query.category || query.status || query.method || query.from || query.to || query.min || query.max) &&
           <Link href={futurePaymentsPath} className="button-link button-secondary">{t.clearFilters}</Link>}
       </div>
     </form>
