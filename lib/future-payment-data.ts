@@ -48,6 +48,7 @@ export function findPayments(query: PaymentQuery, today: string) {
     ...(max === null ? {} : { $lte: Decimal128.fromString(max.toString()) }),
   } });
   if (query.method) conditions.push({ method: query.method });
+  if (query.purpose) conditions.push({ purpose: query.purpose });
   if (query.category) conditions.push({ category: query.category });
   if (query.q) {
     const literal = new RegExp(query.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
@@ -68,4 +69,20 @@ export function paymentReminders(today: string) {
 
 export function countPaymentReminders(today: string) {
   return futurePayments().countDocuments(reminderFilter(today), { limit: 100 });
+}
+
+export async function plannedPaymentSummary(today: string) {
+  const [summary] = await futurePayments().aggregate<{ total: Decimal128; overdue: number }>([
+    { $match: { ...activePayments, registeredDate: { $exists: false } } },
+    { $group: { _id: null, total: { $sum: "$amount" },
+      overdue: { $sum: { $cond: [{ $lt: ["$dueDate", today] }, 1, 0] } } } },
+  ]).toArray();
+  return { total: BigInt(summary?.total.toString() ?? "0"), overdue: summary?.overdue ?? 0 };
+}
+
+export async function plannedPaymentPurposes() {
+  const rows = await futurePayments().aggregate<{ _id: string }>([
+    { $match: activePayments }, { $group: { _id: "$purpose" } }, { $sort: { _id: 1 } }, { $limit: 150 },
+  ]).toArray();
+  return rows.map(row => row._id);
 }

@@ -3,7 +3,8 @@ import "server-only";
 import { Decimal128, type Filter, type Sort } from "mongodb";
 import { notFound, redirect } from "next/navigation";
 import { getDatabase } from "./database";
-import { canViewFinance, canViewLedger, rateScale, toUzsMinorUnits, type OpeningBalances, type Currency, type EntryKind, type FinanceQuery, type FinanceSort, type PaymentMethod } from "./finance";
+import { canViewFinance, canViewLedger, financeSummaryBounds, rateScale, toUzsMinorUnits, type OpeningBalances, type Currency, type EntryKind, type FinanceQuery, type FinanceSort, type PaymentMethod } from "./finance";
+import { employmentToday } from "./workers";
 import { getSession } from "./session";
 
 type FinanceRecord = {
@@ -99,9 +100,8 @@ export async function requireAccountant() {
 }
 
 function financeFilter(query: FinanceQuery): Filter<FinanceRecord> {
-  const date = query.start && !query.end ? query.start : query.start || query.end
-    ? { ...(query.start ? { $gte: query.start } : {}), ...(query.end ? { $lte: query.end } : {}) }
-    : undefined;
+  const bounds = financeSummaryBounds(query, employmentToday());
+  const date = bounds ? { ...(bounds.start ? { $gte: bounds.start } : {}), ...(bounds.end ? { $lt: bounds.end } : {}) } : undefined;
   return {
     ...financeVisible, ...(query.kind ? { kind: query.kind } : {}),
     ...(query.method ? { method: query.method } : {}), ...(date ? { date } : {}),
@@ -142,7 +142,7 @@ function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number
     : query.sort === "name" ? { name: 1, ...dateOrder } : dateOrder;
   const window = { documents: ["unbounded", "current"] };
   return financeEntries().aggregate<FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }>([
-    { $match: financeFilter(query) },
+    { $match: financeVisible },
     { $set: { sortAmount: financeUzsAmount(legacyUsdRate) } },
     { $set: { missingRate: { $eq: ["$sortAmount", null] } } },
     { $setWindowFields: {
@@ -152,6 +152,8 @@ function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number
         unrated: { $sum: { $cond: ["$missingRate", 1, 0] }, window },
       },
     } },
+    // Hide filtered rows only after calculating the full chronological balance.
+    { $match: financeFilter(query) },
     { $sort: sort },
     ...(size === undefined ? [] : [{ $skip: (query.page - 1) * size }, { $limit: size + 1 }]),
     { $project: { ...projection, sortAmount: 1, balanceUzs: { $cond: [{ $gt: ["$unrated", 0] }, null, "$cumulative"] } } },
@@ -166,12 +168,12 @@ function ledgerEntry(entry: FinanceRecord & { sortAmount: Decimal128 | null; bal
 
 
 export async function listFinanceLedger(query: FinanceQuery, size: number, locale: string, rate: number | null) {
-  const [entries, opening] = await Promise.all([ledgerCursor(query, locale, rate, size).toArray(), ledgerOpeningBalance(query)]);
+  const [entries, opening] = await Promise.all([ledgerCursor(query, locale, rate, size).toArray(), ledgerOpeningBalance()]);
   return entries.map(entry => ledgerEntry(entry, rate, opening));
 }
 
 export async function* exportFinance(query: FinanceQuery, locale: string, rate: number | null) {
-  const opening = await ledgerOpeningBalance(query);
+  const opening = await ledgerOpeningBalance();
   for await (const entry of ledgerCursor(query, locale, rate)) yield ledgerEntry(entry, rate, opening);
 }
 
@@ -214,7 +216,14 @@ export async function setOpeningBalances(amounts: Record<PaymentMethod, string>)
   await openingBalanceSettings().updateOne({ _id: "opening_balance" }, { $set: { amounts } }, { upsert: true });
 }
 
-async function ledgerOpeningBalance(query: FinanceQuery) {
-  if (query.start || query.end || query.kind || query.method) return BigInt(0);
+async function ledgerOpeningBalance() {
   return Object.values(await getOpeningBalances()).reduce((total, amount) => total + amount, BigInt(0));
+}
+
+export async function financeSummaryData(query: FinanceQuery, rate: number | null) {
+  const bounds = financeSummaryBounds(query, employmentToday());
+  const [totals, opening, filteredTotals] = await Promise.all([
+    financeTotals(null, rate), getOpeningBalances(), bounds ? financeTotals(bounds, rate) : undefined,
+  ]);
+  return { totals, opening, filteredTotals: filteredTotals ?? totals };
 }

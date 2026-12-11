@@ -8,8 +8,8 @@ import { paymentUrl } from "@/lib/future-payments";
 import { creditorUrl, debtUrl } from "@/lib/debts";
 import { approvalStatus } from "@/lib/approval-data";
 import { RouteDialog } from "@/app/ui/route-dialog";
-import { financeTotals, findFinance, getLegacyUsdRate, getOpeningBalances, listFinanceLedger, requireLedger } from "@/lib/finance-data";
-import { financePeriodBounds, financeSummaryBounds, financePeriods, financeUrl, parseFinanceQuery, paymentMethods, rateField, financeMoney, financeSummary } from "@/lib/finance";
+import { financeSummaryData, findFinance, getLegacyUsdRate, listFinanceLedger, requireLedger } from "@/lib/finance-data";
+import { financePeriodBounds, financePeriods, financeUrl, parseFinanceQuery, paymentMethods, rateField, financeMoney, financeSummary } from "@/lib/finance";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { employmentToday } from "@/lib/workers";
@@ -40,11 +40,10 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
   const closeUrl = financeUrl(query);
   const legacyUsdRate = await getLegacyUsdRate();
   const importOpen = selection === "import";
-  const [entries, totals, entry, opening] = await Promise.all([
+  const [entries, summary, entry] = await Promise.all([
     listFinanceLedger(query, pageSize, locale, legacyUsdRate),
-    financeTotals(financeSummaryBounds(query, today), legacyUsdRate),
+    financeSummaryData(query, legacyUsdRate),
     selection && /^[0-9a-f-]{36}$/.test(selection) ? findFinance(selection, legacyUsdRate) : null,
-    getOpeningBalances(),
   ]);
   if (entry?.futurePaymentId) redirect(paymentUrl(undefined, entry.futurePaymentId));
   if (entry?.creditorPayment) redirect(creditorUrl(entry.creditorPayment));
@@ -56,19 +55,21 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
     editTarget ? approvalStatus(account._id, editTarget) : undefined,
     deleteTarget ? approvalStatus(account._id, deleteTarget) : undefined,
   ]);
-  const exportQuery = financeUrl({ ...query, page: 1, period: "all" }).split("?")[1];
+  const exportQuery = financeUrl({ ...query, page: 1 }).split("?")[1];
   const exportUrl = `/dashboard/finance/excel${exportQuery ? `?${exportQuery}` : ""}`;
 
   const dateFormat = new Intl.DateTimeFormat(numberLocale, { dateStyle: "medium", timeZone: "UTC" });
   const periodLabel = !byDate && bounds && dateFormat.formatRange(new Date(bounds.start), new Date(new Date(bounds.end).valueOf() - 86_400_000));
   const money = financeMoney(numberLocale);
-  const balanceOpening = !byDate && query.period === "all" ? opening : undefined;
+  const { totals, opening, filteredTotals } = summary;
+  const displaySummary = (key: "income" | "expense" | "balance", methods: readonly typeof paymentMethods[number][]) =>
+    financeSummary(key === "balance" ? totals : filteredTotals, key, methods, opening);
   const summaries = [
     { key: "income", icon: ArrowDownLeft },
     { key: "expense", icon: ArrowUpRight },
     { key: "balance", icon: WalletCards },
   ] as const;
-  const hasUnratedEntries = Object.values(totals).some(({ income, expense }) => income.missingRates || expense.missingRates);
+  const hasUnratedEntries = Object.values(summary.totals).some(({ income, expense }) => income.missingRates || expense.missingRates);
 
   return (
     <section aria-labelledby="finance-heading">
@@ -95,7 +96,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
         </div>
         <nav className="finance-periods" aria-label={t.financePeriod}>
           {financePeriods.map((period) => (
-            <Link key={period} href={financeUrl({ ...query, period, start: undefined, end: undefined })} scroll={false}
+            <Link key={period} href={financeUrl({ ...query, page: 1, period, start: undefined, end: undefined })} scroll={false}
               aria-current={!byDate && query.period === period ? "true" : undefined}>
               {t[period]}
             </Link>
@@ -105,11 +106,11 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
         <div className="finance-cards">
           {summaries.map(({ key, icon: Icon }) => (
             <div key={key} className="finance-card" data-summary={key}>
-              <div className="finance-card-heading"><Icon size={19} aria-hidden="true" /><h3>{t[key]}</h3></div>
-              <p className="finance-total">{money(financeSummary(totals, key, paymentMethods, balanceOpening))}</p>
+              <div className="finance-card-heading"><Icon size={19} aria-hidden="true" /><h3>{t[key === "balance" ? "financeCurrentBalance" : key]}</h3></div>
+              <p className="finance-total">{money(displaySummary(key, paymentMethods))}</p>
               <dl>
                 {paymentMethods.map((method) => (
-                  <div key={method}><dt>{t[method]}</dt><dd>{money(financeSummary(totals, key, [method], balanceOpening))}</dd></div>
+                  <div key={method}><dt>{t[method]}</dt><dd>{money(displaySummary(key, [method]))}</dd></div>
                 ))}
               </dl>
             </div>

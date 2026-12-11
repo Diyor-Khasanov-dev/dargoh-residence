@@ -1337,3 +1337,12 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 
 .supplier-permissions-list { list-style: none; padding: 0; }
 .supplier-permissions-list .supplier-permission-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: .55rem; }
+
+.planned-payment-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.planned-payment-summary h2 { font-size: .95rem; font-weight: 650; }
+.planned-payment-summary a:hover { border-color: var(--gold); }
+.payment-search-results ul { padding: 0; margin: 0; list-style: none; border: 1px solid var(--line); border-radius: .5rem; }
+.payment-search-results li + li { border-top: 1px solid var(--line-soft); }
+.payment-search-results a { display: grid; gap: .1rem; padding: .45rem .65rem; overflow-wrap: anywhere; }
+.payment-search-results a:hover, .payment-search-results a:focus-visible { background: var(--surface-muted); }
+.payment-search-results span { color: var(--muted); font-size: .8rem; }

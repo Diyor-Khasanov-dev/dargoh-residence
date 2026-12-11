@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import { approvalStatus } from "@/lib/approval-data";
 import type { ApprovalTarget } from "@/lib/approvals";
-import { activePayments, findPayments, futurePayments } from "@/lib/future-payment-data";
+import { activePayments, findPayments, futurePayments, plannedPaymentPurposes, plannedPaymentSummary } from "@/lib/future-payment-data";
 import { financeMoney } from "@/lib/finance";
 import { requireFinance } from "@/lib/finance-data";
 import { futurePaymentOrders, futurePaymentsPath, parsePaymentQuery, paymentStatus, paymentUrl } from "@/lib/future-payments";
@@ -36,9 +36,11 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
   const mode = selection?.startsWith("register-") ? "register" : selection?.startsWith("delete-") ? "delete"
     : selection?.startsWith("edit-") ? "edit" : "view";
   const id = mode === "view" ? selection : selection?.slice(mode.length + 1);
-  const [entries, payment] = await Promise.all([
+  const [entries, payment, summary, purposes] = await Promise.all([
     findPayments(query, today).skip((query.page - 1) * size).limit(size + 1).toArray(),
     id && isWarehouseId(id) ? futurePayments().findOne({ _id: id, ...activePayments }) : null,
+    plannedPaymentSummary(today),
+    plannedPaymentPurposes(),
   ]);
   const canManage = accountant && payment?.owner === actor._id && !payment.postedToFinance;
   if (selection && !adding && (!payment || (mode !== "view" && !canManage) || (mode === "register" && payment.registeredDate))) redirect(listUrl);
@@ -70,8 +72,18 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
           </Link>}
         </div>
       </header>
-      <FilterPanel label={t.tableFilters} activeLabel={(query.q || query.category || query.status || query.method || query.from || query.to || query.min || query.max) ? t.filtersActive : undefined}>
-        <PaymentFilters key={paymentUrl({ ...query, page: 1 })} locale={locale} query={query} />
+      <div className="planned-payment-summary">
+        <div className="finance-card">
+          <h2>{t.paymentUnpaidTotal}</h2>
+          <p className="finance-total">{money(summary.total)}</p>
+        </div>
+        <Link className="finance-card" href={paymentUrl({ ...parsePaymentQuery({}), status: "paymentOverdue" })}>
+          <h2>{t.paymentOverdue}</h2>
+          <p className="finance-total">{new Intl.NumberFormat(numericLocale).format(summary.overdue)}</p>
+        </Link>
+      </div>
+      <FilterPanel label={t.tableFilters} activeLabel={(query.q || query.purpose || query.category || query.status || query.method || query.from || query.to || query.min || query.max) ? t.filtersActive : undefined}>
+        <PaymentFilters key={paymentUrl({ ...query, page: 1 })} locale={locale} query={query} purposes={purposes} overdue={summary.overdue} />
       </FilterPanel>
       <TableChoices label={t.sort} options={futurePaymentOrders.map((order) => ({
         label: t[order], href: paymentUrl({ ...query, order, page: 1 }), active: (query.order ?? "deadlineAscending") === order,
