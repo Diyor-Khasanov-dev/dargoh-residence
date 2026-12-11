@@ -14,6 +14,7 @@ type Column = { header: string; width?: number; style?: Partial<ExcelJS.Style> }
 export function tableWorkbook(request: Request, filename: string, title: string, columns: Column[],
   rows: AsyncIterable<readonly Cell[]> | Iterable<readonly Cell[]>, options?: {
     groups?: readonly { start: number; end: number; label: string }[];
+    mergeUngroupedHeaders?: boolean;
     footer?: () => readonly (readonly Cell[])[];
   }) {
   const output = new PassThrough();
@@ -52,13 +53,24 @@ export function tableWorkbook(request: Request, filename: string, title: string,
         groupRow.getCell(start).value = label;
         groupRow.getCell(start).alignment = { horizontal: "center" };
       }
+      if (options?.mergeUngroupedHeaders) {
+        for (let column = 1; column <= columns.length; column++) {
+          if (groups.some(group => column >= group.start && column <= group.end)) continue;
+          sheet.mergeCells(1, column, 2, column);
+          groupRow.getCell(column).value = columns[column - 1].header;
+        }
+      }
       groupRow.commit();
     } else {
       sheet.columns = columns;
     }
     rowCount = groups.length ? 2 : 1;
     const header = sheet.getRow(rowCount);
-    if (groups.length) header.values = columns.map(column => column.header);
+    if (groups.length) columns.forEach((column, index) => {
+      if (!options?.mergeUngroupedHeaders || groups.some(group => index + 1 >= group.start && index + 1 <= group.end)) {
+        header.getCell(index + 1).value = column.header;
+      }
+    });
     styleRow(header, ink, true);
     header.height = 32;
     header.commit();

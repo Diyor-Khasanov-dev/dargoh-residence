@@ -3,7 +3,7 @@ import { tableOrder, tableUrl } from "@/lib/table-query";
 import { randomUUID } from "node:crypto";
 import { ClipboardList, Plus } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import { approvalStatus } from "@/lib/approval-data";
 import { getLocale } from "@/lib/locale";
@@ -26,6 +26,7 @@ export async function generateMetadata() {
 export default async function RequestsPage({ searchParams }: PageProps<"/dashboard/requests">) {
   const [actor, locale, params] = await Promise.all([getSession(), getLocale(), searchParams]);
   if (!actor) redirect("/");
+  if (actor.role === "treasurer") notFound();
   const t = messages[locale];
   const canEdit = actor.role === "warehouseman";
   const page = typeof params.page === "string" && /^\d{1,5}$/.test(params.page) ? Math.max(1, Number(params.page)) : 1;

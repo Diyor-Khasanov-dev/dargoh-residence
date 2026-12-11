@@ -3,7 +3,9 @@ import "server-only";
 import type { ClientSession } from "mongodb";
 import { getDatabase } from "./database";
 
-type Actor = { fullName?: string; username?: string; role: "accountant" | "supplier" | "warehouseman" | "director" };
+import type { Role } from "./workers";
+
+type Actor = { fullName?: string; username?: string; role: Role };
 
 export type Activity = {
   area: "finance" | "warehouse" | "debts";

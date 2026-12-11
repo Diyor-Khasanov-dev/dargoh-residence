@@ -8,13 +8,14 @@ import { paymentUrl } from "@/lib/future-payments";
 import { creditorUrl, debtUrl } from "@/lib/debts";
 import { approvalStatus } from "@/lib/approval-data";
 import { RouteDialog } from "@/app/ui/route-dialog";
-import { financeTotals, findFinance, getLegacyUsdRate, listFinanceLedger, requireFinance } from "@/lib/finance-data";
-import { financePeriodBounds, financePeriods, financeUrl, parseFinanceQuery, paymentMethods, rateField, financeMoney, financeSummary } from "@/lib/finance";
+import { financeTotals, findFinance, getLegacyUsdRate, getOpeningBalances, listFinanceLedger, requireLedger } from "@/lib/finance-data";
+import { financePeriodBounds, financeSummaryBounds, financePeriods, financeUrl, parseFinanceQuery, paymentMethods, rateField, financeMoney, financeSummary } from "@/lib/finance";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { employmentToday } from "@/lib/workers";
 import { EntryDelete, EntryForm } from "./entry-form";
 import { ExcelImport } from "./excel-tools";
+import { OpeningBalanceForm } from "./opening-balance-form";
 import { FinanceFilters } from "./finance-filters";
 
 const pageSize = 25;
@@ -24,22 +25,26 @@ export async function generateMetadata() {
 }
 
 export default async function FinancePage({ searchParams }: PageProps<"/dashboard/finance">) {
-  const account = await requireFinance();
+  const account = await requireLedger();
   const canEdit = account.role === "accountant";
+  const canCreate = canEdit || account.role === "treasurer";
   const [locale, params] = await Promise.all([getLocale(), searchParams]);
   const t = messages[locale];
   const query = parseFinanceQuery(params);
   const today = employmentToday();
   const bounds = financePeriodBounds(query.period, today);
   const numberLocale = locale === "uz" ? "uz-Latn-UZ" : "ru-RU";
-  const selection = canEdit && typeof params.entry === "string" ? params.entry : null;
+  const selection = typeof params.entry === "string" && (canEdit || (canCreate && params.entry === "new")) ? params.entry : null;
+  const openingOpen = account.role === "director" && params.entry === "opening";
+  const byDate = Boolean(query.start || query.end);
   const closeUrl = financeUrl(query);
   const legacyUsdRate = await getLegacyUsdRate();
   const importOpen = selection === "import";
-  const [entries, totals, entry] = await Promise.all([
+  const [entries, totals, entry, opening] = await Promise.all([
     listFinanceLedger(query, pageSize, locale, legacyUsdRate),
-    financeTotals(bounds, legacyUsdRate),
+    financeTotals(financeSummaryBounds(query, today), legacyUsdRate),
     selection && /^[0-9a-f-]{36}$/.test(selection) ? findFinance(selection, legacyUsdRate) : null,
+    getOpeningBalances(),
   ]);
   if (entry?.futurePaymentId) redirect(paymentUrl(undefined, entry.futurePaymentId));
   if (entry?.creditorPayment) redirect(creditorUrl(entry.creditorPayment));
@@ -55,8 +60,9 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
   const exportUrl = `/dashboard/finance/excel${exportQuery ? `?${exportQuery}` : ""}`;
 
   const dateFormat = new Intl.DateTimeFormat(numberLocale, { dateStyle: "medium", timeZone: "UTC" });
-  const periodLabel = bounds && dateFormat.formatRange(new Date(bounds.start), new Date(new Date(bounds.end).valueOf() - 86_400_000));
+  const periodLabel = !byDate && bounds && dateFormat.formatRange(new Date(bounds.start), new Date(new Date(bounds.end).valueOf() - 86_400_000));
   const money = financeMoney(numberLocale);
+  const balanceOpening = !byDate && query.period === "all" ? opening : undefined;
   const summaries = [
     { key: "income", icon: ArrowDownLeft },
     { key: "expense", icon: ArrowUpRight },
@@ -73,25 +79,24 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
         </div>
         <div className="finance-toolbar">
             <a href={exportUrl} className="button-link button-secondary"><Download size={17} aria-hidden="true" /> {t.excelExport}</a>
-          {canEdit && <>
-            <Link id="finance-trigger-import" href={financeUrl(query, "import")} scroll={false} className="button-link button-secondary">
+          {account.role === "director" && <Link id="finance-trigger-opening" href={financeUrl(query, "opening")} scroll={false} className="button-link button-secondary">{t.financeOpeningBalance}</Link>}
+          {canEdit && <Link id="finance-trigger-import" href={financeUrl(query, "import")} scroll={false} className="button-link button-secondary">
               <Upload size={17} aria-hidden="true" /> {t.excelImport}
-            </Link>
-            <Link id="finance-trigger-new" href={financeUrl(query, "new")} scroll={false} className="button-link button-primary">
+            </Link>}
+          {canCreate && <Link id="finance-trigger-new" href={financeUrl(query, "new")} scroll={false} className="button-link button-primary">
               <Plus size={17} aria-hidden="true" /> {t.addEntry}
-            </Link>
-          </>}
+            </Link>}
         </div>
       </header>
       <section className="finance-summary" aria-labelledby="finance-summary-heading">
         <div className="finance-summary-header">
-          <h2 id="finance-summary-heading">{query.period === "all" ? t.financeTotals : t.financePeriodTotals} · UZS</h2>
+          <h2 id="finance-summary-heading">{byDate || query.period !== "all" ? t.financePeriodTotals : t.financeTotals} · UZS</h2>
           {periodLabel && <p className="field-help">{periodLabel}</p>}
         </div>
         <nav className="finance-periods" aria-label={t.financePeriod}>
           {financePeriods.map((period) => (
-            <Link key={period} href={financeUrl({ ...query, period })} scroll={false}
-              aria-current={query.period === period ? "true" : undefined}>
+            <Link key={period} href={financeUrl({ ...query, period, start: undefined, end: undefined })} scroll={false}
+              aria-current={!byDate && query.period === period ? "true" : undefined}>
               {t[period]}
             </Link>
           ))}
@@ -101,10 +106,10 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
           {summaries.map(({ key, icon: Icon }) => (
             <div key={key} className="finance-card" data-summary={key}>
               <div className="finance-card-heading"><Icon size={19} aria-hidden="true" /><h3>{t[key]}</h3></div>
-              <p className="finance-total">{money(financeSummary(totals, key, paymentMethods))}</p>
+              <p className="finance-total">{money(financeSummary(totals, key, paymentMethods, balanceOpening))}</p>
               <dl>
                 {paymentMethods.map((method) => (
-                  <div key={method}><dt>{t[method]}</dt><dd>{money(financeSummary(totals, key, [method]))}</dd></div>
+                  <div key={method}><dt>{t[method]}</dt><dd>{money(financeSummary(totals, key, [method], balanceOpening))}</dd></div>
                 ))}
               </dl>
             </div>
@@ -130,13 +135,13 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
                   <tr key={item._id} role="row">
                     <td role="cell" className="ledger-number"><span className="record-mobile-label" aria-hidden="true">№</span>{(query.page - 1) * pageSize + index + 1}</td>
                     <th scope="row" role="rowheader">
-                      {item.futurePaymentId ? <>
+                      {account.role !== "treasurer" && item.futurePaymentId ? <>
                         <Link href={paymentUrl(undefined, item.futurePaymentId)} className="worker-name-link">{item.name}</Link>
                         <small className="field-help finance-entry-rate">{t.futurePayments}</small>
-                      </> : item.creditorPayment ? <>
+                      </> : account.role !== "treasurer" && item.creditorPayment ? <>
                         <Link href={creditorUrl(item.creditorPayment)} className="worker-name-link">{item.name}</Link>
                         <small className="field-help finance-entry-rate">{t.creditorPaymentRow}</small>
-                      </> : item.debtId ? <>
+                      </> : account.role !== "treasurer" && item.debtId ? <>
                         <Link href={debtUrl(undefined, item.debtId)} className="worker-name-link">{item.name}</Link>
                         <small className="field-help finance-entry-rate">{t.activityDebtPaid}</small>
                       </> : canEdit ? <Link id={`finance-trigger-${item._id}`} href={financeUrl(query, item._id)} scroll={false} className="worker-name-link">
@@ -175,6 +180,10 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
           </nav>
         )}
       </section>
+      {openingOpen && <RouteDialog title={t.financeOpeningBalance} closeLabel={t.close} closeUrl={closeUrl} queryParam="entry"
+        triggerId="finance-trigger-opening" fallbackTriggerId="finance-trigger-opening">
+        <OpeningBalanceForm locale={locale} amounts={opening} closeUrl={closeUrl} />
+      </RouteDialog>}
       {importOpen && (
         <RouteDialog title={t.excelImport} closeLabel={t.close} closeUrl={closeUrl} queryParam="entry"
           triggerId="finance-trigger-import" fallbackTriggerId="finance-trigger-new">

@@ -20,6 +20,10 @@ export function canViewFinance(role: Role) {
   return role === "director" || role === "accountant";
 }
 
+export function canViewLedger(role: Role) {
+  return canViewFinance(role) || role === "treasurer";
+}
+
 export function parseFinanceQuery(values: { page?: unknown; sort?: unknown; kind?: unknown; method?: unknown; period?: unknown; start?: unknown; end?: unknown }): FinanceQuery {
   return {
     page: typeof values.page === "string" && /^\d{1,5}$/.test(values.page) ? Math.max(1, Number(values.page)) : 1,
@@ -64,6 +68,15 @@ export function financePeriodBounds(period: FinancePeriod, today: string) {
 
   return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
 }
+
+export function financeSummaryBounds(query: Pick<FinanceQuery, "start" | "end" | "period">, today: string) {
+  if (!query.start && !query.end) return financePeriodBounds(query.period, today);
+  const last = query.end ?? query.start;
+  const end = last ? new Date(new Date(last).valueOf() + 86_400_000).toISOString().slice(0, 10) : undefined;
+  return { start: query.start, end };
+}
+
+export type OpeningBalances = Record<PaymentMethod, bigint>;
 
 export function parseAmount(value: string) {
   const match = /^(\d{1,12})(?:[.,](\d{1,2}))?$/.exec(value.trim());
@@ -113,13 +126,13 @@ export function financeMoney(numberLocale: string) {
   };
 }
 
-export function financeSummary(totals: FinanceTotals, key: EntryKind | "balance", methods: readonly PaymentMethod[]) {
+export function financeSummary(totals: FinanceTotals, key: EntryKind | "balance", methods: readonly PaymentMethod[], opening?: OpeningBalances) {
   let total = BigInt(0);
   for (const method of methods) {
     const { income, expense } = totals[method];
     if (key === "balance") {
       if (income.missingRates || expense.missingRates) return null;
-      total += income.total - expense.total;
+      total += income.total - expense.total + (opening?.[method] ?? BigInt(0));
     } else {
       if (totals[method][key].missingRates) return null;
       total += totals[method][key].total;

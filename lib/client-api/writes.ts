@@ -16,7 +16,7 @@ import { manageWorker, saveWorker } from "@/app/dashboard/workers/actions";
 import type { ApprovalTarget } from "../approvals";
 import { parsePaymentQuery } from "../future-payments";
 import { readFields, readJson } from "./body";
-import { accountants, ApiError, directors, requireRole, staff, suppliers, warehousemen, type ApiInput, type Endpoint } from "./contract";
+import { accountants, ApiError, directors, ledgerCreators, requireRole, staff, suppliers, warehousemen, type ApiInput, type Endpoint } from "./contract";
 
 type FormAction = (form: FormData) => Promise<unknown>;
 
@@ -50,7 +50,7 @@ async function submitApproval({ request, account }: ApiInput) {
 }
 
 export const writes: readonly Endpoint[] = [
-  write("finance/save", accountants, "Create a ledger entry. Include revision to edit with approval. For USD include usdRate, the UZS price of one USD. With method other, paymentComment is optional.",
+  write("finance/save", ledgerCreators, "Create a ledger entry. Include revision to edit with approval. For USD include usdRate, the UZS price of one USD. With method other, paymentComment is optional.",
     JSON.stringify({ id, ...money, name: "Materials", kind: "expense", currency: "UZS", counterparty: "Supplier" }), f => saveEntry({}, f)),
   write("finance/delete", accountants, "Delete a ledger entry with approval. Linked debt and scheduled expenses are managed through their original workflows.", reference, f => deleteEntry({}, f)),
   write("finance/import", accountants, "Import an Excel workbook atomically. Duplicate workbooks are rejected. Limit 512 KiB and 1,000 rows.",

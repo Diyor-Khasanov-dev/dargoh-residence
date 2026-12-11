@@ -1,5 +1,5 @@
 import { operationTemplate } from "@/lib/operation-workbook";
-import { creditorAccount, creditorHistory, creditorPayments, creditorPaymentTotals, findCreditors } from "@/lib/debt-data";
+import { allCreditorPayments, creditorAccount, creditorHistory, creditorPayments, creditorPaymentTotals, findCreditors } from "@/lib/debt-data";
 import { debtAmounts, parseDebtQuery } from "@/lib/debts";
 import { paymentMethods } from "@/lib/finance";
 import { requireAccountant, requireFinance } from "@/lib/finance-data";
@@ -16,13 +16,19 @@ export async function GET(request: Request) {
   await requireFinance();
   const t = messages[await getLocale()];
   const query = parseDebtQuery(Object.fromEntries(new URL(request.url).searchParams));
-  if (!query.creditor) return tableWorkbook(request, "dargoh-creditors", t.creditors,
-    [t.creditor, t.date, t.debtAmount, t.debtPaid, t.debtOutstanding, t.debtExcess, t.status].map(header => ({ header, width: 25 })),
-    workbookRows(findCreditors(query), entry => {
-      const amount = BigInt(entry.amount.toString()), paid = BigInt(entry.paid.toString());
-      const { outstanding, overpayment, status } = debtAmounts(amount, paid);
-      return [entry.creditor, entry.date, ...[amount, paid, outstanding, overpayment].map(value => excelMoney(value)), t[status]];
-    }));
+  if (!query.creditor) {
+    const payments = await allCreditorPayments();
+    return tableWorkbook(request, "dargoh-creditors", t.creditors,
+      [t.creditor, t.date, t.creditorOriginalTotal, t.creditorCashPaid, t.creditorTransferPaid,
+        t.creditorTotalPaid, t.creditorRemaining, t.creditorAdvance].map(header => ({ header, width: 25 })),
+      workbookRows(findCreditors(query), entry => {
+        const amount = BigInt(entry.amount.toString()), paid = BigInt(entry.paid.toString());
+        const { outstanding, overpayment } = debtAmounts(amount, paid);
+        const methods = payments.get(entry.creditor.toLocaleLowerCase("en"));
+        return [entry.creditor, entry.date, ...[amount, methods?.cash ?? BigInt(0), methods?.transfer ?? BigInt(0),
+          paid, outstanding, overpayment].map(value => excelMoney(value))];
+      }), { groups: [{ start: 4, end: 6, label: t.creditorPaidGroup }], mergeUngroupedHeaders: true });
+  }
   const headings = [t.debtAmount, t.debtPaid, ...paymentMethods.map(method => `${t.debtPaid} · ${t[method]}`), t.debtOutstanding, t.debtExcess];
   const [account, methodTotals] = await Promise.all([creditorAccount(query.creditor), creditorPaymentTotals(query.creditor)]);
   if (!account) return new Response(null, { status: 404 });

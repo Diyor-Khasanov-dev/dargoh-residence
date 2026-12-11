@@ -13,6 +13,7 @@ export async function generateMetadata() {
 export default async function SettingsPage() {
   const [session, locale] = await Promise.all([getSession(), getLocale()]);
   if (!session) redirect("/");
+  if (session.role === "treasurer") redirect("/dashboard/finance");
 
   return (
     <section aria-labelledby="settings-heading">

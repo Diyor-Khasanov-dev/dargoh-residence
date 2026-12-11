@@ -1,6 +1,6 @@
 import { tableOrder } from "./table-query";
 
-export const workerRoles = ["accountant", "supplier", "warehouseman"] as const;
+export const workerRoles = ["accountant", "supplier", "warehouseman", "treasurer"] as const;
 export type WorkerRole = typeof workerRoles[number];
 export type Role = "director" | WorkerRole;
 

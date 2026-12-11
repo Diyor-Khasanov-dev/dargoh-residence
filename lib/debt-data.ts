@@ -117,6 +117,32 @@ export async function creditorPaymentTotals(creditor: string) {
   return paymentMethods.map(method => BigInt(groups.find(group => group._id === method)?.amount.toString() ?? "0"));
 }
 
+export async function allCreditorPayments() {
+  const rows = await financeEntries().aggregate<{ _id: { creditor: string; method: PaymentMethod }; amount: Decimal128 }>([
+    { $match: { ...financeVisible, method: { $in: [...paymentMethods] }, $or: [{ creditorPayment: { $exists: true } }, { debtId: { $exists: true } }] } },
+    { $lookup: { from: "debts", localField: "debtId", foreignField: "_id", as: "linked", pipeline: [{ $project: { creditor: 1 } }] } },
+    { $project: { creditor: { $ifNull: ["$creditorPayment", { $arrayElemAt: ["$linked.creditor", 0] }] },
+      method: 1, amount: { $ifNull: ["$settlementUzs", "$amount"] } } },
+    { $match: { creditor: { $type: "string" } } },
+    { $group: { _id: { creditor: "$creditor", method: "$method" }, amount: { $sum: "$amount" } } },
+  ], { collation: creditorCollation, allowDiskUse: true }).toArray();
+  const payments = new Map<string, Partial<Record<PaymentMethod, bigint>>>();
+  for (const { _id, amount } of rows) {
+    const key = _id.creditor.toLocaleLowerCase("en");
+    const methods = payments.get(key) ?? {};
+    methods[_id.method] = BigInt(amount.toString());
+    payments.set(key, methods);
+  }
+  return payments;
+}
+
+export async function creditorOutstandingTotal(query: DebtQuery) {
+  const total = await creditorAccounts(query).group<{ amount: Decimal128 }>({
+    _id: null, amount: { $sum: { $max: [zero, { $subtract: ["$amount", "$paid"] }] } },
+  }).next();
+  return BigInt(total?.amount.toString() ?? "0");
+}
+
 export function creditorHistory(query: DebtQuery) {
   return debts().aggregate<DebtRecord & { breakdown: { _id: PaymentMethod; amount: Decimal128 }[] }>([
     { $match: debtFilter(query) }, { $sort: debtOrder(query) },

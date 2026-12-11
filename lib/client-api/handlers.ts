@@ -3,7 +3,7 @@ import { apiSession, findSession, issueSessionToken, revokeSessionToken, session
 import { authenticate } from "../sign-in";
 import { MutationCompleted } from "../mutation-result";
 import { readJson } from "./body";
-import { ApiError, requireRole, staff, type Endpoint } from "./contract";
+import { ApiError, requireRole, signedInRoles, type Endpoint } from "./contract";
 import { reads } from "./reads";
 import { writes } from "./writes";
 
@@ -16,7 +16,7 @@ const loginReference = {
 
 const endpoints: readonly Endpoint[] = [
   ...reads, ...writes,
-  { method: "POST", path: "auth/logout", roles: staff, description: "Revoke the current token.", run: ({ token }) => revokeSessionToken(token) },
+  { method: "POST", path: "auth/logout", roles: signedInRoles, description: "Revoke the current token.", run: ({ token }) => revokeSessionToken(token) },
 ];
 
 const indexReference = { method: "GET", path: "", roles: "public", description: "Discover the API version and reference.", example: undefined } as const;

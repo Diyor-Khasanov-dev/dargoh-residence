@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { unitScale } from "@/lib/quantity";
@@ -11,6 +11,7 @@ import { requestOrders, requestStatusLabels } from "@/lib/warehouse-requests";
 export async function GET(request: Request) {
   const actor = await getSession();
   if (!actor) redirect("/");
+  if (actor.role === "treasurer") notFound();
   const t = messages[await getLocale()];
   const order = tableOrder(requestOrders, new URL(request.url).searchParams.get("order"));
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tashkent" });
