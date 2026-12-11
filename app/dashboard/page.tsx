@@ -13,7 +13,7 @@ export async function generateMetadata() {
 export default async function Dashboard() {
   const [session, locale] = await Promise.all([getSession(), getLocale()]);
   if (!session) redirect("/");
-  if (session.role === "director") redirect(financePath);
+  if (session.role === "director" || session.role === "treasurer") redirect(financePath);
   if (session.role === "warehouseman") return <WarehouseOverview locale={locale} />;
   if (session.role === "supplier") return <SupplierOverview locale={locale} actor={{ _id: session._id, role: session.role, fullName: session.fullName }} />;
   return <AccountantOverview locale={locale} name={session.fullName ?? messages[locale].accountant} />;

@@ -3,7 +3,7 @@ import "server-only";
 import { Decimal128, type Filter, type Sort } from "mongodb";
 import { notFound, redirect } from "next/navigation";
 import { getDatabase } from "./database";
-import { canViewFinance, rateScale, toUzsMinorUnits, type Currency, type EntryKind, type FinanceQuery, type FinanceSort, type PaymentMethod } from "./finance";
+import { canViewFinance, canViewLedger, rateScale, toUzsMinorUnits, type OpeningBalances, type Currency, type EntryKind, type FinanceQuery, type FinanceSort, type PaymentMethod } from "./finance";
 import { getSession } from "./session";
 
 type FinanceRecord = {
@@ -44,6 +44,13 @@ export const financeEditable = { ...financeVisible, debtId: { $exists: false }, 
 
 export function financeEntries() {
   return getDatabase().collection<FinanceRecord>("finance_entries");
+}
+
+export async function requireLedger() {
+  const session = await getSession();
+  if (!session) redirect("/");
+  if (!canViewLedger(session.role)) notFound();
+  return session;
 }
 
 export async function requireFinance() {
@@ -151,16 +158,21 @@ function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number
   ], { allowDiskUse: true, ...(query.sort === "name" ? { collation: { locale, strength: 2 } } : {}) });
 }
 
-function ledgerEntry(entry: FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }, rate: number | null): FinanceLedgerEntry {
-  return { ...toEntry(entry, rate), amountUzs: entry.sortAmount?.toString().replace(/\.0+$/, "") ?? null, balanceUzs: entry.balanceUzs?.toString().replace(/\.0+$/, "") ?? null };
+function ledgerEntry(entry: FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }, rate: number | null, opening: bigint): FinanceLedgerEntry {
+  const balance = entry.balanceUzs?.toString().replace(/\.0+$/, "");
+  return { ...toEntry(entry, rate), amountUzs: entry.sortAmount?.toString().replace(/\.0+$/, "") ?? null,
+    balanceUzs: balance === undefined ? null : (BigInt(balance) + opening).toString() };
 }
 
+
 export async function listFinanceLedger(query: FinanceQuery, size: number, locale: string, rate: number | null) {
-  return (await ledgerCursor(query, locale, rate, size).toArray()).map(entry => ledgerEntry(entry, rate));
+  const [entries, opening] = await Promise.all([ledgerCursor(query, locale, rate, size).toArray(), ledgerOpeningBalance(query)]);
+  return entries.map(entry => ledgerEntry(entry, rate, opening));
 }
 
 export async function* exportFinance(query: FinanceQuery, locale: string, rate: number | null) {
-  for await (const entry of ledgerCursor(query, locale, rate)) yield ledgerEntry(entry, rate);
+  const opening = await ledgerOpeningBalance(query);
+  for await (const entry of ledgerCursor(query, locale, rate)) yield ledgerEntry(entry, rate, opening);
 }
 
 export async function findFinance(id: string, legacyUsdRate: number | null) {
@@ -168,11 +180,11 @@ export async function findFinance(id: string, legacyUsdRate: number | null) {
   return entry ? toEntry(entry, legacyUsdRate) : null;
 }
 
-export async function financeTotals(bounds: { start: string; end: string } | null, legacyUsdRate: number | null) {
+export async function financeTotals(bounds: { start?: string; end?: string } | null, legacyUsdRate: number | null) {
   const totals = await financeEntries().aggregate<{
     _id: { kind: EntryKind; method: PaymentMethod }; total: Decimal128 | number; missingRates: number;
   }>([
-    { $match: { ...financeVisible, ...(bounds ? { date: { $gte: bounds.start, $lt: bounds.end } } : {}) } },
+    { $match: { ...financeVisible, ...(bounds ? { date: { ...(bounds.start ? { $gte: bounds.start } : {}), ...(bounds.end ? { $lt: bounds.end } : {}) } } : {}) } },
     { $set: { uzsAmount: financeUzsAmount(legacyUsdRate) } },
     { $group: {
       _id: { kind: "$kind", method: "$method" },
@@ -187,4 +199,22 @@ export async function financeTotals(bounds: { start: string; end: string } | nul
     result[_id.method][_id.kind] = { total: BigInt(total.toString().replace(/\.0+$/, "")), missingRates };
   }
   return result;
+}
+
+function openingBalanceSettings() {
+  return getDatabase().collection<{ _id: "opening_balance"; amounts: Record<PaymentMethod, string> }>("finance_settings");
+}
+
+export async function getOpeningBalances(): Promise<OpeningBalances> {
+  const record = await openingBalanceSettings().findOne({ _id: "opening_balance" });
+  return { cash: BigInt(record?.amounts.cash ?? "0"), transfer: BigInt(record?.amounts.transfer ?? "0"), other: BigInt(record?.amounts.other ?? "0") };
+}
+
+export async function setOpeningBalances(amounts: Record<PaymentMethod, string>) {
+  await openingBalanceSettings().updateOne({ _id: "opening_balance" }, { $set: { amounts } }, { upsert: true });
+}
+
+async function ledgerOpeningBalance(query: FinanceQuery) {
+  if (query.start || query.end || query.kind || query.method) return BigInt(0);
+  return Object.values(await getOpeningBalances()).reduce((total, amount) => total + amount, BigInt(0));
 }

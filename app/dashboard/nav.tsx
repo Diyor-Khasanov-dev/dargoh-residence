@@ -49,13 +49,14 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
   const currentSection = pathname === notificationsPath ? t.notifications
     : pathname.startsWith("/dashboard/settings") ? t[role === "director" ? "settings" : "profile"]
       : t[currentDestination?.label ?? "dashboard"];
-  const home = role === "director" ? financePath : "/dashboard";
+  const home = role === "director" || role === "treasurer" ? financePath : "/dashboard";
   const notificationCount = useBadgeCount(canViewFinance(role) ? "/api/activity-count" : undefined);
   const supplyRequestCount = useBadgeCount(role === "supplier" ? "/api/supply/request-count" : undefined);
-  const unreadPermissions = useBadgeCount(role === "supplier" ? "/api/supply/permission-count" : undefined, supplierPermissionReadEvent);
+  const unreadPermissions = useBadgeCount(role !== "director" && role !== "treasurer" ? "/api/supply/permission-count" : undefined, supplierPermissionReadEvent);
   const permissionCount = pathname === supplierPermissionsPath ? 0 : unreadPermissions;
   const links = destinations.filter(({ label }) => {
-    if (label === "supplierPermissions") return role === "supplier";
+    if (role === "treasurer") return label === "finance";
+    if (label === "supplierPermissions") return role !== "director";
     if (label === "dashboard") return role !== "director";
     if (label === "workers" || label === "approvals") return role === "director";
     if (label === "notifications") return canViewFinance(role);
@@ -151,7 +152,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
           {role === "director" ? <Link href="/dashboard/settings" className="topbar-profile" aria-label={t.settings} title={t.settings}
             aria-current={pathname === "/dashboard/settings" ? "page" : undefined}>
             <UserRound size={19} aria-hidden="true" />
-          </Link> : <WorkerProfile name={fullName ?? t[role]} label={t.profile} />}
+          </Link> : role !== "treasurer" && <WorkerProfile name={fullName ?? t[role]} label={t.profile} />}
         </div>
       </header>
       <aside className="dashboard-sidebar" aria-label={t.sidebar}>

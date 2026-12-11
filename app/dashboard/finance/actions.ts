@@ -6,7 +6,7 @@ import { approvedMutation } from "@/lib/approval-data";
 import { Decimal128, MongoServerError } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { completeMutation } from "@/lib/mutation-result";
-import { financeEditable, financeEntries, requireAccountant } from "@/lib/finance-data";
+import { financeEditable, financeEntries, requireAccountant, requireLedger } from "@/lib/finance-data";
 import { currencies, entryKinds, financePath, financeUrl, parsePaymentComment, parseAmount, parseFinanceQuery, parseRate, paymentMethods } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { isEmploymentDate } from "@/lib/workers";
@@ -33,8 +33,9 @@ function target(form: FormData) {
 }
 
 export async function saveEntry(_previous: State, form: FormData): Promise<State> {
-  const session = await requireAccountant();
   const editing = form.has("revision");
+  const session = await requireLedger();
+  if (session.role === "director" || (editing && session.role !== "accountant")) return { error: "checkFields" };
   const id = text(form, "id");
   const existing = editing ? target(form) : null;
   if (!/^[0-9a-f-]{36}$/.test(id) || (editing && !existing)) return { error: "checkFields" };

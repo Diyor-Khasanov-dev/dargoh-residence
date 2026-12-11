@@ -3,9 +3,14 @@ import Link from "next/link";
 import { supplierPermissionsPath } from "@/lib/approvals";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
-import { requireSupplier, supplyExpenses, visibleSupply } from "@/lib/supply-data";
+import { supplyExpenses, visibleSupply } from "@/lib/supply-data";
+import { financeUrl } from "@/lib/finance";
+import { debtUrl } from "@/lib/debts";
+import { paymentUrl } from "@/lib/future-payments";
+import { requestsUrl } from "@/lib/warehouse-requests";
+import { factoryUrl, productUrl } from "@/lib/warehouse";
 import { supplyUrl } from "@/lib/supply";
-import { listGrantedSupplyPermissions } from "@/lib/supplier-permission-data";
+import { requirePermissionRecipient, listGrantedPermissions, permissionStillAvailable } from "@/lib/permission-inbox";
 import { tablePage, tableUrl } from "@/lib/table-query";
 import { MarkPermissionsRead } from "./mark-read";
 
@@ -16,19 +21,19 @@ export async function generateMetadata() {
 }
 
 export default async function SupplierPermissionsPage({ searchParams }: PageProps<"/dashboard/ruxsatnomalar">) {
-  const actor = await requireSupplier();
+  const actor = await requirePermissionRecipient();
   const [locale, params] = await Promise.all([getLocale(), searchParams]);
   const page = tablePage(params.page);
   const t = messages[locale];
   const date = new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "uz-Latn-UZ", {
     dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tashkent",
   });
-  const { entries, through } = await listGrantedSupplyPermissions(actor._id, (page - 1) * pageSize, pageSize + 1);
+  const { entries, through } = await listGrantedPermissions(actor._id, (page - 1) * pageSize, pageSize + 1);
   const visible = entries.slice(0, pageSize);
-  const supplies = visible.length ? await supplyExpenses().find(
-    { ...visibleSupply(actor), _id: { $in: visible.map(entry => entry.id) } },
+  const [availability, supplies] = await Promise.all([Promise.all(visible.map(permissionStillAvailable)), supplyExpenses().find(
+    { ...visibleSupply(actor), _id: { $in: visible.filter(entry => entry.scope === "supply").map(entry => entry.id) } },
     { projection: { revision: 1 } },
-  ).toArray() : [];
+  ).toArray()]);
   const revisions = new Map(supplies.map(record => [record._id, record.revision]));
 
   return <section aria-labelledby="supplier-permissions-heading">
@@ -40,22 +45,30 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
       </div>
     </header>
     {visible.length ? <ul className="approval-list supplier-permissions-list">
-      {visible.map(entry => {
+      {visible.map((entry, index) => {
         const revision = revisions.get(entry.id);
-        const available = entry.status === "approved" && revision === entry.revision;
+        const available = availability[index];
         const status = entry.status === "used" ? t.approvalUsed : available ? t.approvalApproved : t.permissionStale;
+        const target = entry.scope === "finance" ? financeUrl(undefined, entry.id)
+          : entry.scope === "debt" ? debtUrl(undefined, entry.id)
+          : entry.scope === "futurePayment" ? paymentUrl(undefined, entry.id)
+          : entry.scope === "request" ? requestsUrl(1, entry.id)
+          : entry.scope === "factory" ? factoryUrl(entry.id)
+          : entry.scope === "product" ? productUrl(entry.id)
+          : entry.scope === "movement" && entry.productId ? productUrl(entry.productId, entry.id)
+          : revision !== undefined ? supplyUrl(1, available ? `manage-${entry.id}` : entry.id) : null;
         return <li key={entry._id} className="finance-card approval-card">
           <div>
             <h2>{entry.title}</h2>
-            <p className="field-help">{entry.operation === "edit" ? t.supplyEdit : t.supplyDelete}
+            <p className="field-help">{entry.operation === "edit" ? t.edit : t.approvalDelete}
               {entry.decidedAt && <> · <time dateTime={entry.decidedAt.toISOString()} aria-label={t.permissionGrantedAt}>{date.format(entry.decidedAt)}</time></>}
             </p>
             {entry.reason && <div className="approval-reason"><strong>{t.approvalReason}</strong><p>{entry.reason}</p></div>}
           </div>
           <div className="supplier-permission-actions">
             <span className="worker-status" data-status={available ? "active" : "scheduled"}>{status}</span>
-            {revision !== undefined && <Link className={`button-link ${available ? "button-primary" : "button-secondary"}`}
-              href={supplyUrl(1, available ? `manage-${entry.id}` : entry.id)}>{t.openPermissionSupply}</Link>}
+            {target && (entry.scope === "supply" || available) && <Link className={`button-link ${available ? "button-primary" : "button-secondary"}`}
+              href={target}>{entry.scope === "supply" ? t.openPermissionSupply : t.openPermissionRecord}</Link>}
           </div>
         </li>;
       })}

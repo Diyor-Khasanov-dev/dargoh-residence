@@ -17,11 +17,11 @@ export async function GET(request: Request) {
     { header: t.paymentPurpose, width: 38 }, { header: t.paymentPayee, width: 28 },
     { header: t.paymentCategory, width: 22 }, { header: t.paymentDeadline, width: 18 },
     { header: `${t.amount} (UZS)`, width: 22, style: { numFmt: "#,##0.00" } },
-    { header: t.currency, width: 12 }, { header: t.amount, width: 20 }, { header: t.usdRate, width: 20 },
+    { header: t.amount, width: 22 }, { header: t.usdRate, width: 20 },
     { header: t.paymentComment, width: 32 }, { header: t.paymentMethod, width: 23 }, { header: t.status, width: 18 }, { header: t.paymentActualDate, width: 20 },
   ], workbookRows(findPayments(query, today), (payment) => [
     payment.purpose, payment.payee, payment.category, payment.dueDate, excelMoney(BigInt(payment.amount.toString())),
-    payment.usdRate ? "USD" : "UZS", excelMoney(BigInt((payment.sourceAmount ?? payment.amount).toString()), payment.usdRate ? "USD" : "UZS"),
+    excelMoney(BigInt((payment.sourceAmount ?? payment.amount).toString()), payment.usdRate ? "USD" : "UZS"),
     payment.usdRate ? Number(rateField(payment.usdRate)) : "", payment.paymentComment ?? "",
     payment.method ? t[payment.method] : t.paymentMethodUnspecified, t[paymentStatus(payment, today)], payment.registeredDate ?? "",
   ]));

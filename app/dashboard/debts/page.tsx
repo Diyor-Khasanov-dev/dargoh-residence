@@ -8,7 +8,7 @@ import { redirect } from "next/navigation";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import type { ApprovalTarget } from "@/lib/approvals";
 import { approvalStatus } from "@/lib/approval-data";
-import { activeDebt, creditorAccount, creditorPayments, debtPayments, debts, listCreditors, listDebts } from "@/lib/debt-data";
+import { activeDebt, creditorOutstandingTotal, creditorAccount, creditorPayments, debtPayments, debts, listCreditors, listDebts } from "@/lib/debt-data";
 import { debtAmounts, debtOrders, debtStatuses, debtUrl, debtsPath, parseDebtQuery } from "@/lib/debts";
 import { requireFinance } from "@/lib/finance-data";
 import { financeMoney } from "@/lib/finance";
@@ -39,11 +39,12 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
   const mode = selection?.startsWith("edit-") ? "edit"
     : selection?.startsWith("delete-") ? "delete" : "view";
   const id = mode === "view" ? selection : selection?.slice(mode.length + 1);
-  const [entries, debt, account, accountPayments] = await Promise.all([
+  const [entries, debt, account, accountPayments, outstandingTotal] = await Promise.all([
     query.creditor ? listDebts({ ...query, status: undefined }, size) : listCreditors(query, size),
     id && isWarehouseId(id) && (mode === "view" || canEdit) ? debts().findOne({ _id: id, ...(mode === "view" ? {} : activeDebt) }) : null,
     query.creditor ? creditorAccount(query.creditor) : null,
     query.creditor ? creditorPayments(query.creditor).limit(size).toArray() : [],
+    query.creditor ? null : creditorOutstandingTotal({ page: 1, q: "" }),
   ]);
   if (query.creditor && !account) redirect(debtsPath);
   if (selection && !adding && !importing && !paying && (!debt || (debt.deletedAt && BigInt(debt.paid.toString()) === BigInt(0)))) redirect(listUrl);
@@ -88,6 +89,10 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
           </Link>}
         </div>
       </header>
+      {outstandingTotal !== null && <section className="finance-card creditor-balance" aria-labelledby="total-outstanding-heading">
+        <h2 id="total-outstanding-heading">{t.totalOutstandingDebts}</h2>
+        <p className="finance-total">{money(outstandingTotal)}</p>
+      </section>}
       {account && <section className="account-panel creditor-balance" aria-labelledby="creditor-balance-heading">
         <h2 id="creditor-balance-heading">{t.creditorBalance}</h2>
         <dl className="account-summary debt-details">

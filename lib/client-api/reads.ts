@@ -17,8 +17,8 @@ import { approvals } from "../approval-data";
 import { authCollections } from "../database";
 import { activeDebt, creditorAccount, creditorPayments, findDebtPayments, debts, findDebts, listCreditors, type DebtRecord } from "../debt-data";
 import { debtAmounts, parseDebtQuery } from "../debts";
-import { financePeriodBounds, parseFinanceQuery } from "../finance";
-import { financeTotals, findFinance, getLegacyUsdRate, listFinanceLedger } from "../finance-data";
+import { financeSummary, financeSummaryBounds, parseFinanceQuery, paymentMethods } from "../finance";
+import { financeTotals, findFinance, getLegacyUsdRate, getOpeningBalances, listFinanceLedger } from "../finance-data";
 import { findPayments, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
 import { findRequest, findRequests, pendingRequest, warehouseRequests } from "../request-data";
@@ -33,7 +33,7 @@ import { isWarehouseId, movementQuery, stockStatus, visibleMovements, warehouseO
 import { requestOrders } from "../warehouse-requests";
 import { findWorker, findWorkers } from "../worker-data";
 import { employmentToday, parseWorkerQuery, workerStatus } from "../workers";
-import { accountants, ApiError, directors, financeRoles, requireRole, staff, stockRoles, suppliers, supplyMoneyRoles, warehousemen, type ApiInput, type Endpoint } from "./contract";
+import { accountants, ApiError, directors, financeRoles, ledgerRoles, signedInRoles, requireRole, staff, stockRoles, suppliers, supplyMoneyRoles, warehousemen, type ApiInput, type Endpoint } from "./contract";
 
 const pageSize = 30;
 function pageNumber(query: ApiInput["query"]) {
@@ -86,30 +86,33 @@ function read(path: string, roles: Endpoint["roles"], description: string, run: 
 }
 
 export const reads: readonly Endpoint[] = [
-  read("profile", staff, "Read your identity, role and profile revision.", ({ account }) => ({
+  read("profile", signedInRoles, "Read your identity, role and profile revision.", ({ account }) => ({
     id: account._id, fullName: account.fullName ?? null, username: account.username ?? "director", role: account.role, revision: account.revision ?? null,
   })),
-  read("finance", financeRoles, "Read individual dated ledger entries with chronological UZS balances across the filtered results. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
+  read("finance", ledgerRoles, "Read individual dated ledger entries with chronological UZS balances across the filtered results. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
     async ({ query, locale }) => {
       const rate = await getLegacyUsdRate();
       if (query.id) return nonNull(await findFinance(recordId(query), rate));
       const page = pageNumber(query);
       return pageOf(await listFinanceLedger({ ...parseFinanceQuery(query), page }, pageSize, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", rate), page);
     }, "?method=transfer&sort=newest&start=2026-12-01&end=2026-12-05&page=1"),
-  read("finance/summary", financeRoles, "Get UZS income, expenses and net balance by payment method and overall. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
+  read("finance/summary", ledgerRoles, "Get UZS income, expenses and net balance by payment method and overall. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
     async ({ query }) => {
-      const { period } = parseFinanceQuery(query);
-      const groups = await financeTotals(financePeriodBounds(period, employmentToday()), await getLegacyUsdRate());
-      function summarize(group: typeof groups.cash) {
-        const income = group.income.missingRates ? null : group.income.total;
-        const expense = group.expense.missingRates ? null : group.expense.total;
-        return { income, expense, balance: income === null || expense === null ? null : income - expense };
+      const parsed = parseFinanceQuery(query);
+      const bounds = financeSummaryBounds(parsed, employmentToday());
+      const [groups, opening] = await Promise.all([
+        getLegacyUsdRate().then(rate => financeTotals(bounds, rate)),
+        bounds ? undefined : getOpeningBalances(),
+      ]);
+      function summarize(methods: readonly typeof paymentMethods[number][]) {
+        return {
+          income: financeSummary(groups, "income", methods),
+          expense: financeSummary(groups, "expense", methods),
+          balance: financeSummary(groups, "balance", methods, opening),
+        };
       }
-      const all = Object.values(groups).reduce((sum, group) => ({
-        income: { total: sum.income.total + group.income.total, missingRates: sum.income.missingRates + group.income.missingRates },
-        expense: { total: sum.expense.total + group.expense.total, missingRates: sum.expense.missingRates + group.expense.missingRates },
-      }), { income: { total: BigInt(0), missingRates: 0 }, expense: { total: BigInt(0), missingRates: 0 } });
-      return { period, currency: "UZS", totals: summarize(all), methods: { cash: summarize(groups.cash), transfer: summarize(groups.transfer), other: summarize(groups.other) } };
+      return { period: parsed.period, currency: "UZS", totals: summarize(paymentMethods),
+        methods: { cash: summarize(["cash"]), transfer: summarize(["transfer"]), other: summarize(["other"]) } };
     }, "?period=monthly"),
   read("debts/creditors", financeRoles, "List creditors grouped by name with combined UZS balances. Filter by q, status and order.",
     async ({ query }) => {
@@ -242,7 +245,7 @@ export const reads: readonly Endpoint[] = [
       return { ...pageOf(events.map(({ _id, ...event }) => ({ ...event, id: _id instanceof ObjectId ? _id.toHexString() : String(_id) })), page), reminders, requests };
     }),
   read("notifications/count", financeRoles, "Get activity and reminder badge counts for your role.", activityCount),
-  read("finance/export", financeRoles, "Download matching finance rows, with income, expense and balance totals. template=1 is accountant-only.",
+  read("finance/export", ledgerRoles, "Download matching finance rows, with income, expense and balance totals. template=1 is accountant-only.",
     ({ request, query, account }) => {
       if (query.template === "1") requireRole(account.role, accountants);
       return financeExport(request);
