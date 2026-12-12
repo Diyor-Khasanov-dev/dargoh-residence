@@ -5,7 +5,7 @@ import { getSession } from "./session";
 import type { Filter } from "mongodb";
 import { approvals, type Approval } from "./approval-data";
 import { activeDebt, debts } from "./debt-data";
-import { financeEditable, financeEntries } from "./finance-data";
+import { financeEditable, financeEntries, treasuryActors } from "./finance-data";
 import { editablePayments, futurePayments } from "./future-payment-data";
 import { activeRequest, unassignedRequest, warehouseRequests } from "./request-data";
 import { supplyExpenses } from "./supply-data";
@@ -45,7 +45,7 @@ export async function permissionStillAvailable(entry: Approval) {
   const target = { _id: entry.id, revision: entry.revision };
   const projection = { projection: { _id: 1 } };
   switch (entry.scope) {
-    case "finance": return Boolean(await financeEntries().findOne({ ...target, ...financeEditable }, projection));
+    case "finance": return Boolean(await financeEntries().findOne({ ...target, ...financeEditable, createdBy: { $nin: [...await treasuryActors()] } }, projection));
     case "debt": return Boolean(await debts().findOne({ ...target, ...activeDebt, supplyId: { $exists: false } }, projection));
     case "futurePayment": return Boolean(await futurePayments().findOne({ ...target, ...editablePayments, owner: entry.actor }, projection));
     case "request": return Boolean(await warehouseRequests().findOne({ ...target, ...activeRequest, ...unassignedRequest }, projection));

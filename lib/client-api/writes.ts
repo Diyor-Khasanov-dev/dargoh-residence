@@ -5,7 +5,7 @@ import { importDebts } from "@/app/dashboard/debts/excel-action";
 import { deleteDebt, payCreditor, saveDebt } from "@/app/dashboard/debts/actions";
 import { deleteEntry, saveEntry } from "@/app/dashboard/finance/actions";
 import { importWorkbook } from "@/app/dashboard/finance/excel-action";
-import { manageFuturePayment, saveFuturePayment } from "@/app/dashboard/future-payments/actions";
+import { manageFuturePayment, saveFuturePayment, savePaymentSeller } from "@/app/dashboard/future-payments/actions";
 import { markActivityRead } from "@/app/dashboard/notifications/actions";
 import { decideRequest, deleteRequest, saveRequest } from "@/app/dashboard/requests/actions";
 import { updateProfile } from "@/app/dashboard/settings/actions";
@@ -16,7 +16,7 @@ import { manageWorker, saveWorker } from "@/app/dashboard/workers/actions";
 import type { ApprovalTarget } from "../approvals";
 import { parsePaymentQuery } from "../future-payments";
 import { readFields, readJson } from "./body";
-import { accountants, ApiError, directors, ledgerCreators, requireRole, staff, suppliers, warehousemen, type ApiInput, type Endpoint } from "./contract";
+import { accountants, ApiError, directors, financeRoles, ledgerCreators, requireRole, staff, suppliers, warehousemen, type ApiInput, type Endpoint } from "./contract";
 
 type FormAction = (form: FormData) => Promise<unknown>;
 
@@ -61,9 +61,10 @@ export const writes: readonly Endpoint[] = [
   write("debts/pay", accountants, "Post a creditor-level payment as a finance expense. Send creditor instead of a debt id. Use a new paymentId for each payment and reuse it on retry. Excess remains visible as overpayment. Supports currency, usdRate and paymentComment for method other.",
     JSON.stringify({ creditor: "Supplier", paymentId: "22222222-2222-4222-8222-222222222222", ...money }), f => payCreditor({}, f)),
   write("debts/delete", accountants, "Archive a debt with approval. Posted payments remain in Finance.", reference, f => deleteDebt({}, f)),
-  write("future-payments/save", accountants, "Schedule a payment in UZS or USD. Use usdRate with USD and paymentComment with method other. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
+  write("future-payments/sellers/save", financeRoles, "Create a planned-payment seller.", JSON.stringify({ name: "Landlord" }), f => savePaymentSeller({}, f)),
+  write("future-payments/save", financeRoles, "Schedule a payment in UZS or USD. Use usdRate with USD and paymentComment with method other. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
     JSON.stringify({ id, purpose: "Rent", payee: "Landlord", category: "Rent", dueDate: "2026-12-10", amount: money.amount, method: "transfer" }), f => saveFuturePayment(paymentQuery, {}, f)),
-  write("future-payments/register", accountants, "Register an owned payment and atomically post the expense. Pass amount, currency and usdRate for the actual payment, and optional paymentComment with method other.",
+  write("future-payments/register", financeRoles, "Register an owned payment and atomically post the expense. Pass amount, currency and usdRate for the actual payment, and optional paymentComment with method other.",
     JSON.stringify({ id, revision: 0, registeredDate: money.date, method: "transfer" }), f => manageFuturePayment(paymentQuery, "register", {}, f)),
   write("future-payments/delete", accountants, "Delete an owned payment before it is posted to Finance. Requires director approval.", reference, f => manageFuturePayment(paymentQuery, "delete", {}, f)),
   write("warehouse/factories/create", warehousemen, "Create a named seller (the warehouse factory record).", JSON.stringify({ id, name: "Cement Factory" }), f => saveFactory("create", {}, f)),

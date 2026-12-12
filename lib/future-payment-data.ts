@@ -48,6 +48,7 @@ export function findPayments(query: PaymentQuery, today: string) {
     ...(max === null ? {} : { $lte: Decimal128.fromString(max.toString()) }),
   } });
   if (query.method) conditions.push({ method: query.method });
+  if (query.seller) conditions.push({ payee: sellerPattern(query.seller) });
   if (query.purpose) conditions.push({ purpose: query.purpose });
   if (query.category) conditions.push({ category: query.category });
   if (query.q) {
@@ -71,18 +72,45 @@ export function countPaymentReminders(today: string) {
   return futurePayments().countDocuments(reminderFilter(today), { limit: 100 });
 }
 
-export async function plannedPaymentSummary(today: string) {
+export async function plannedPaymentSummary(today: string, seller?: string) {
   const [summary] = await futurePayments().aggregate<{ total: Decimal128; overdue: number }>([
-    { $match: { ...activePayments, registeredDate: { $exists: false } } },
+    { $match: { ...activePayments, registeredDate: { $exists: false }, ...(seller ? { payee: sellerPattern(seller) } : {}) } },
     { $group: { _id: null, total: { $sum: "$amount" },
       overdue: { $sum: { $cond: [{ $lt: ["$dueDate", today] }, 1, 0] } } } },
   ]).toArray();
   return { total: BigInt(summary?.total.toString() ?? "0"), overdue: summary?.overdue ?? 0 };
 }
 
-export async function plannedPaymentPurposes() {
+export async function plannedPaymentPurposes(seller?: string) {
   const rows = await futurePayments().aggregate<{ _id: string }>([
-    { $match: activePayments }, { $group: { _id: "$purpose" } }, { $sort: { _id: 1 } }, { $limit: 150 },
+    { $match: { ...activePayments, ...(seller ? { payee: sellerPattern(seller) } : {}) } }, { $group: { _id: "$purpose" } }, { $sort: { _id: 1 } }, { $limit: 150 },
   ]).toArray();
   return rows.map(row => row._id);
+}
+
+function sellerPattern(name: string) {
+  return new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i");
+}
+
+export function paymentSellers() {
+  return getDatabase().collection<{ _id: string; name: string }>("future_payment_sellers");
+}
+
+export async function findPaymentSeller(name: string) {
+  const stored = await paymentSellers().findOne({ _id: name.normalize("NFKC").toLowerCase() });
+  if (stored) return stored.name;
+  const legacy = await futurePayments().findOne({ ...activePayments, payee: sellerPattern(name) }, { projection: { payee: 1 } });
+  return legacy?.payee;
+}
+
+export function listPaymentSellers(today: string) {
+  const zero = Decimal128.fromString("0");
+  return futurePayments().aggregate<{ _id: string; total: Decimal128; overdue: number }>([
+    { $match: activePayments },
+    { $project: { name: "$payee", total: { $cond: [{ $eq: [{ $type: "$registeredDate" }, "missing"] }, "$amount", zero] },
+      overdue: { $cond: [{ $and: [{ $eq: [{ $type: "$registeredDate" }, "missing"] }, { $lt: ["$dueDate", today] }] }, 1, 0] } } },
+    { $unionWith: { coll: paymentSellers().collectionName, pipeline: [{ $project: { name: 1, total: { $literal: zero }, overdue: { $literal: 0 } } }] } },
+    { $group: { _id: "$name", total: { $sum: "$total" }, overdue: { $sum: "$overdue" } } },
+    { $sort: { _id: 1 } },
+  ], { collation: { locale: "en", strength: 2 } });
 }

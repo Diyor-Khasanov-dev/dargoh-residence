@@ -1,4 +1,4 @@
-import { findPayments } from "@/lib/future-payment-data";
+import { findPayments, listPaymentSellers } from "@/lib/future-payment-data";
 import { requireFinance } from "@/lib/finance-data";
 import { rateField, toUzsMinorUnits } from "@/lib/finance";
 import { excelMoney } from "@/lib/finance-excel";
@@ -13,6 +13,14 @@ export async function GET(request: Request) {
   const t = messages[await getLocale()];
   const today = employmentToday();
   const query = parsePaymentQuery(Object.fromEntries(new URL(request.url).searchParams));
+  if (!query.seller && !query.status && !query.q && !query.purpose && !query.category && !query.method && !query.from && !query.to && !query.min && !query.max && !query.order) {
+    return tableWorkbook(request, "dargoh-payment-sellers", t.paymentSellers, [
+      { header: t.paymentSeller, width: 38 }, { header: t.paymentUnpaidTotal, width: 24 }, { header: t.status, width: 24 },
+    ], workbookRows(listPaymentSellers(today), seller => {
+      const total = BigInt(seller.total.toString());
+      return [seller._id, excelMoney(total), t[seller.overdue ? "paymentOverdue" : total > BigInt(0) ? "paymentPlanned" : "paymentSellerClear"]];
+    }));
+  }
   return tableWorkbook(request, "dargoh-future-payments", t.futurePayments, [
     { header: t.paymentPurpose, width: 38 }, { header: t.paymentPayee, width: 28 },
     { header: t.paymentCategory, width: 22 }, { header: t.paymentDeadline, width: 18 },

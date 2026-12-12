@@ -6,12 +6,12 @@ import { getLocale } from "@/lib/locale";
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const template = params.get("template") === "1";
-  if (template) await requireAccountant();
-  else await requireLedger();
+  const actor = template ? await requireAccountant() : await requireLedger();
+  const transferOnly = actor.role === "treasurer";
   const locale = await getLocale();
-  const query = parseFinanceQuery(Object.fromEntries(params));
+  const query = parseFinanceQuery({ ...Object.fromEntries(params), ...(transferOnly ? { method: "transfer" } : {}) });
   if (template) return financeWorkbook(request, null, locale);
   const rate = await getLegacyUsdRate();
-  const [totals, opening] = await Promise.all([financeTotals(null, rate), getOpeningBalances()]);
-  return financeWorkbook(request, exportFinance(query, locale, rate), locale, { totals, opening });
+  const [totals, opening] = await Promise.all([financeTotals(null, rate, transferOnly), getOpeningBalances()]);
+  return financeWorkbook(request, exportFinance(query, locale, rate, transferOnly), locale, { totals, opening, transferOnly });
 }

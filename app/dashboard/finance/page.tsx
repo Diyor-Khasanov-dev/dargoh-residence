@@ -30,7 +30,9 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
   const canCreate = canEdit || account.role === "treasurer";
   const [locale, params] = await Promise.all([getLocale(), searchParams]);
   const t = messages[locale];
-  const query = parseFinanceQuery(params);
+  const transferOnly = account.role === "treasurer";
+  const methods = transferOnly ? ["transfer"] as const : paymentMethods;
+  const query = parseFinanceQuery(transferOnly ? { ...params, method: "transfer" } : params);
   const today = employmentToday();
   const bounds = financePeriodBounds(query.period, today);
   const numberLocale = locale === "uz" ? "uz-Latn-UZ" : "ru-RU";
@@ -41,10 +43,11 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
   const legacyUsdRate = await getLegacyUsdRate();
   const importOpen = selection === "import";
   const [entries, summary, entry] = await Promise.all([
-    listFinanceLedger(query, pageSize, locale, legacyUsdRate),
-    financeSummaryData(query, legacyUsdRate),
+    listFinanceLedger(query, pageSize, locale, legacyUsdRate, transferOnly),
+    financeSummaryData(query, legacyUsdRate, transferOnly),
     selection && /^[0-9a-f-]{36}$/.test(selection) ? findFinance(selection, legacyUsdRate) : null,
   ]);
+  if (entry?.treasury) redirect(closeUrl);
   if (entry?.futurePaymentId) redirect(paymentUrl(undefined, entry.futurePaymentId));
   if (entry?.creditorPayment) redirect(creditorUrl(entry.creditorPayment));
   if (entry?.debtId) redirect(debtUrl(undefined, entry.debtId));
@@ -63,7 +66,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
   const money = financeMoney(numberLocale);
   const { totals, opening, filteredTotals } = summary;
   const displaySummary = (key: "income" | "expense" | "balance", methods: readonly typeof paymentMethods[number][]) =>
-    financeSummary(key === "balance" ? totals : filteredTotals, key, methods, opening);
+    financeSummary(filteredTotals, key, methods);
   const summaries = [
     { key: "income", icon: ArrowDownLeft },
     { key: "expense", icon: ArrowUpRight },
@@ -106,20 +109,25 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
         <div className="finance-cards">
           {summaries.map(({ key, icon: Icon }) => (
             <div key={key} className="finance-card" data-summary={key}>
-              <div className="finance-card-heading"><Icon size={19} aria-hidden="true" /><h3>{t[key === "balance" ? "financeCurrentBalance" : key]}</h3></div>
-              <p className="finance-total">{money(displaySummary(key, paymentMethods))}</p>
+              <div className="finance-card-heading"><Icon size={19} aria-hidden="true" /><h3>{t[key]}</h3></div>
+              <p className="finance-total">{money(displaySummary(key, methods))}</p>
               <dl>
-                {paymentMethods.map((method) => (
+                {methods.map((method) => (
                   <div key={method}><dt>{t[method]}</dt><dd>{money(displaySummary(key, [method]))}</dd></div>
                 ))}
               </dl>
             </div>
           ))}
+          <div className="finance-card" data-summary="kassa">
+            <div className="finance-card-heading"><WalletCards size={19} aria-hidden="true" /><h3>{t.financeKassa}</h3></div>
+            <p className="finance-total">{money(financeSummary(totals, "balance", methods, opening))}</p>
+            <dl>{methods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{money(financeSummary(totals, "balance", [method], opening))}</dd></div>)}</dl>
+          </div>
         </div>
       </section>
       <section aria-labelledby="finance-entries-heading">
         <FilterPanel label={t.filterEntries} activeLabel={(query.kind || query.method || query.start || query.end || query.sort !== "newest") ? t.filtersActive : undefined}>
-          <FinanceFilters key={financeUrl({ ...query, page: 1, period: "all" })} query={query} locale={locale} />
+          <FinanceFilters key={financeUrl({ ...query, page: 1, period: "all" })} query={query} locale={locale} transferOnly={transferOnly} />
         </FilterPanel>
         {query.start && query.end && query.start > query.end && <p className="form-error" role="alert">{t.invalidDateRange}</p>}
         <h2 id="finance-entries-heading" className="finance-section-title">{t.operationHistory}</h2>
@@ -145,7 +153,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
                       </> : account.role !== "treasurer" && item.debtId ? <>
                         <Link href={debtUrl(undefined, item.debtId)} className="worker-name-link">{item.name}</Link>
                         <small className="field-help finance-entry-rate">{t.activityDebtPaid}</small>
-                      </> : canEdit ? <Link id={`finance-trigger-${item._id}`} href={financeUrl(query, item._id)} scroll={false} className="worker-name-link">
+                      </> : item.treasury && !transferOnly ? <>{item.name}<small className="field-help finance-entry-rate">{t.treasurer}</small></> : canEdit && !item.treasury ? <Link id={`finance-trigger-${item._id}`} href={financeUrl(query, item._id)} scroll={false} className="worker-name-link">
                         <span className="worker-name">{item.name}</span><ChevronRight size={15} aria-hidden="true" />
                       </Link> : item.name}
                     </th>
@@ -203,7 +211,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/dashboar
                 <EntryDelete locale={locale} entry={entry} query={query} />
               </ApprovalGate>
             </>
-          ) : <EntryForm locale={locale} id={randomUUID()} closeUrl={closeUrl} query={query} today={today} />}
+          ) : <EntryForm locale={locale} id={randomUUID()} transferOnly={transferOnly} closeUrl={closeUrl} query={query} today={today} />}
         </RouteDialog>
       )}
     </section>
