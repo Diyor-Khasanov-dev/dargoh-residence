@@ -1402,3 +1402,12 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
   padding: 0;
   accent-color: var(--gold-ink);
 }
+
+.finance-method-caption { margin: -.4rem 0 .65rem; }
+.finance-method-kassa { border-color: var(--gold); background: var(--gold-soft); }
+.finance-method-other { background: var(--surface-muted); }
+.finance-other-link { display: grid; gap: .3rem; width: fit-content; text-decoration: none; }
+.finance-other-link:hover { text-decoration: underline; text-underline-offset: .2em; }
+.finance-other-link span { display: flex; align-items: center; gap: .2rem; color: var(--gold-ink); font-size: .85rem; }
+.finance-history-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .75rem; }
+#finance-entries-heading { scroll-margin-top: 5rem; }

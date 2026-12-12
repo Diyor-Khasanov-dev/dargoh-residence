@@ -1,7 +1,7 @@
 import "server-only";
 
 import { excelDate, openWorkbook } from "./workbook-input";
-import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, paymentMethods, financeSummary, type Currency, type FinanceTotals, type OpeningBalances } from "./finance";
+import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, kassaMethods, paymentMethods, financeSummary, type Currency, type FinanceTotals, type OpeningBalances } from "./finance";
 import type { FinanceLedgerEntry } from "./finance-data";
 import { messages, type Locale } from "./messages";
 import { tableWorkbook } from "./table-export";
@@ -38,6 +38,7 @@ function ledgerHeaders(locale: Locale, legacy = false) {
 export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale, accountBalance?: { totals: FinanceTotals; opening: OpeningBalances; transferOnly?: boolean; treasury?: boolean }) {
   const t = messages[locale];
   const methods = accountBalance?.transferOnly ? ["transfer"] as const : paymentMethods;
+  const combinedMethods = accountBalance?.transferOnly ? ["transfer"] as const : kassaMethods;
   const totals = new Map(["totalLabel", ...methods].map(key => [key, {
     income: BigInt(0), expense: BigInt(0), missingIncome: false, missingExpense: false,
   }]));
@@ -52,7 +53,7 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
     for await (const entry of entries) {
       const { kind, currency, usdRate, amountUzs, balanceUzs } = entry;
       const amount = excelMoney(BigInt(entry.amount), currency);
-      for (const key of ["totalLabel", entry.method]) {
+      for (const key of entry.method === "other" ? [entry.method] : ["totalLabel", entry.method]) {
         const group = totals.get(key)!;
         if (amountUzs !== null) group[kind] += BigInt(amountUzs);
         else if (kind === "income") group.missingIncome = true;
@@ -68,9 +69,9 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
       const total = totals.get(key)!;
       const balance = total.missingIncome || total.missingExpense ? null : total.income - total.expense;
       const kassa = accountBalance
-        ? financeSummary(accountBalance.totals, "balance", key === "totalLabel" ? methods : [key], accountBalance.opening)
+        ? financeSummary(accountBalance.totals, "balance", key === "totalLabel" ? combinedMethods : [key], accountBalance.opening)
         : balance;
-      return [t[key],
+      return [key === "totalLabel" && !accountBalance?.transferOnly ? t.financeCashAndBank : t[key],
         total.missingIncome ? "—" : excelMoney(total.income, "UZS"),
         total.missingExpense ? "—" : excelMoney(total.expense, "UZS"),
         balance === null ? "—" : excelMoney(balance, "UZS"), kassa === null ? "—" : excelMoney(kassa, "UZS")];
@@ -104,7 +105,8 @@ export async function readWorkbook(bytes: Buffer) {
         return [t.paymentMethod, ...totalHeaders(locale)].every((label, index) => sheet.getRow(footerStart).getCell(index + 1).value === label)
           && keys.every((key, index) => {
             const value = sheet.getRow(footerStart + index + 1).getCell(1).value;
-            return value === t[key] || (key === "transfer" && value === previousTransferLabels[locale]);
+            return value === t[key] || (key === "totalLabel" && value === t.financeCashAndBank) ||
+              (key === "transfer" && value === previousTransferLabels[locale]);
           });
       });
       if (hasFooter) {

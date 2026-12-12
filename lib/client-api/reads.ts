@@ -17,7 +17,7 @@ import { approvals } from "../approval-data";
 import { authCollections } from "../database";
 import { activeDebt, creditorAccount, creditorPayments, findDebtPayments, debts, findDebts, listCreditors, type DebtRecord } from "../debt-data";
 import { debtAmounts, parseDebtQuery } from "../debts";
-import { financeSummary, parseFinanceQuery, paymentMethods } from "../finance";
+import { financeSummary, parseFinanceQuery, kassaMethods, paymentMethods } from "../finance";
 import { financeSummaryData, findFinance, getLegacyUsdRate, listFinanceLedger } from "../finance-data";
 import { activePayments, findPayments, futurePayments, listPaymentCategories, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
@@ -89,14 +89,14 @@ export const reads: readonly Endpoint[] = [
   read("profile", signedInRoles, "Read your identity, role and profile revision.", ({ account }) => ({
     id: account._id, fullName: account.fullName ?? null, username: account.username ?? "director", role: account.role, revision: account.revision ?? null,
   })),
-  read("finance", ledgerRoles, "Read individual dated ledger entries with chronological UZS balances within the selected rows. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
+  read("finance", ledgerRoles, "Read individual dated ledger entries with chronological UZS balances within the selected rows, separated into cash and bank transfers together and other payments. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
     async ({ query, locale, account }) => {
       const rate = await getLegacyUsdRate();
       if (query.id) return nonNull(await findFinance(recordId(query), rate, account.role === "treasurer"));
       const page = pageNumber(query);
       return pageOf(await listFinanceLedger({ ...parseFinanceQuery(query), page, ...(account.role === "treasurer" ? { method: "transfer" as const } : {}) }, pageSize, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", rate, account.role === "treasurer"), page);
     }, "?method=transfer&sort=newest&start=2026-12-01&end=2026-12-05&page=1"),
-  read("finance/summary", ledgerRoles, "Get filtered UZS income, expenses and balance, plus current Kassa by payment method and overall. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
+  read("finance/summary", ledgerRoles, "Get filtered UZS income, expenses and balance, plus current Kassa. Combined totals include cash and bank transfers, and the other method is reported separately. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
     async ({ query, account }) => {
       const transferOnly = account.role === "treasurer";
       const parsed = parseFinanceQuery(query);
@@ -109,7 +109,7 @@ export const reads: readonly Endpoint[] = [
           kassa: financeSummary(totals, "balance", methods, opening),
         };
       }
-      return { period: parsed.period, currency: "UZS", totals: summarize(transferOnly ? ["transfer"] : paymentMethods),
+      return { period: parsed.period, currency: "UZS", totals: summarize(transferOnly ? ["transfer"] : kassaMethods),
         methods: transferOnly ? { transfer: summarize(["transfer"]) } : { cash: summarize(["cash"]), transfer: summarize(["transfer"]), other: summarize(["other"]) } };
     }, "?period=monthly"),
   read("debts/creditors", financeRoles, "List creditors grouped by name with combined UZS balances. Filter by q, status and order.",
