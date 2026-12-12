@@ -149,7 +149,7 @@ export function PaymentManagement({ id, revision, operation, query, today, local
           <input id="payment-registered-date" name="registeredDate" type="date" required defaultValue={today} max={today} />
         </div>
         <MoneyFields id="actual-payment" locale={locale} label={t.amount} initial={plannedAmount} />
-        <PaymentMethodFields id="actual-payment-method" locale={locale} method={method} onChange={setMethod} initialComment={plannedComment} />
+        <PaymentMethodFields showAll id="actual-payment-method" locale={locale} method={method} onChange={setMethod} initialComment={plannedComment} />
         <p className="field-help worker-form-error">{t.paymentRegisterHelp}</p>
       </> : <p className="worker-confirm">{t.paymentDeletePrompt}</p>}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}

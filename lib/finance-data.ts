@@ -191,11 +191,12 @@ export async function findFinance(id: string, legacyUsdRate: number | null, tran
   return entry ? toEntry((await treasuryActors()).has(entry.createdBy) ? { ...entry, treasury: true } : entry, legacyUsdRate) : null;
 }
 
-export async function financeTotals(bounds: { start?: string; end?: string } | null, legacyUsdRate: number | null, transferOnly = false) {
+export async function financeTotals(bounds: { start?: string; end?: string } | null, legacyUsdRate: number | null, transferOnly = false, filters?: Pick<FinanceQuery, "kind" | "method">) {
+  const method = transferOnly ? "transfer" : filters?.method;
   const totals = await financeEntries().aggregate<{
     _id: { kind: EntryKind; method: PaymentMethod }; total: Decimal128 | number; missingRates: number;
   }>([
-    { $match: { ...financeVisible, ...(transferOnly ? { method: "transfer" } : {}), ...(bounds ? { date: { ...(bounds.start ? { $gte: bounds.start } : {}), ...(bounds.end ? { $lt: bounds.end } : {}) } } : {}) } },
+    { $match: { ...financeVisible, ...(method ? { method } : {}), ...(filters?.kind ? { kind: filters.kind } : {}), ...(bounds ? { date: { ...(bounds.start ? { $gte: bounds.start } : {}), ...(bounds.end ? { $lt: bounds.end } : {}) } } : {}) } },
     { $set: { uzsAmount: financeUzsAmount(legacyUsdRate) } },
     { $group: {
       _id: { kind: "$kind", method: "$method" },
@@ -227,10 +228,12 @@ export async function setOpeningBalances(amounts: Record<PaymentMethod, string>)
 
 export async function financeSummaryData(query: FinanceQuery, rate: number | null, transferOnly = false) {
   const bounds = financeSummaryBounds(query, employmentToday());
+  const filtered = Boolean(bounds || (!transferOnly && (query.kind || query.method)));
   const [totals, opening, filteredTotals] = await Promise.all([
-    financeTotals(null, rate, transferOnly), getOpeningBalances(), bounds ? financeTotals(bounds, rate, transferOnly) : undefined,
+    financeTotals(null, rate, transferOnly), getOpeningBalances(),
+    filtered ? financeTotals(bounds, rate, transferOnly, transferOnly ? undefined : query) : undefined,
   ]);
-  return { totals, opening, filteredTotals: filteredTotals ?? totals };
+  return { totals, opening, filtered, filteredTotals: filteredTotals ?? totals };
 }
 
 export async function treasuryActors() {
