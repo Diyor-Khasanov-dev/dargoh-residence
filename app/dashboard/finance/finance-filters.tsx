@@ -7,7 +7,7 @@ import { Dropdown } from "@/app/ui/dropdown";
 import { entryKinds, financeSorts, financeUrl, paymentMethods, type FinanceQuery } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 
-export function FinanceFilters({ locale, query }: { locale: Locale; query: FinanceQuery }) {
+export function FinanceFilters({ locale, query, transferOnly = false }: { locale: Locale; query: FinanceQuery; transferOnly?: boolean }) {
   const t = messages[locale];
   const [kind, setKind] = useState<string>(query.kind ?? "all");
   const [method, setMethod] = useState<string>(query.method ?? "all");
@@ -19,8 +19,8 @@ export function FinanceFilters({ locale, query }: { locale: Locale; query: Finan
       <input type="hidden" name="period" value={query.period} />
       <Dropdown name="kind" label={t.entryKind} value={kind} onChange={setKind}
         options={[{ value: "all", label: t.allKinds }, ...entryKinds.map((value) => ({ value, label: t[value] }))]} />
-      <Dropdown name="method" label={t.paymentMethod} value={method} onChange={setMethod}
-        options={[{ value: "all", label: t.allMethods }, ...paymentMethods.map((value) => ({ value, label: t[value] }))]} />
+      {transferOnly ? <input type="hidden" name="method" value="transfer" /> : <Dropdown name="method" label={t.paymentMethod} value={method} onChange={setMethod}
+        options={[{ value: "all", label: t.allMethods }, ...paymentMethods.map((value) => ({ value, label: t[value] }))]} />}
       <Dropdown name="sort" label={t.sort} value={sort} onChange={setSort}
         options={financeSorts.map((value) => ({ value, label: t[value] }))} />
       <div className="finance-date-filters">

@@ -7,7 +7,7 @@ import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
 import { paymentMethods, type PaymentMethod } from "@/lib/finance";
 import { futurePaymentsPath, paymentStatuses, paymentUrl, type PaymentQuery } from "@/lib/future-payments";
 import { messages, type Locale } from "@/lib/messages";
-import { manageFuturePayment, saveFuturePayment } from "./actions";
+import { manageFuturePayment, saveFuturePayment, savePaymentSeller } from "./actions";
 
 const methodChoices = (locale: Locale) => paymentMethods.map((value) => ({ value, label: messages[locale][value] }));
 
@@ -28,7 +28,7 @@ export function PaymentFilters({ query, locale, purposes, overdue }: {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const response = await fetch(`/api/future-payment-search?${new URLSearchParams({ q: term })}`, { signal: controller.signal });
+        const response = await fetch(`/api/future-payment-search?${new URLSearchParams({ q: term, seller: query.seller })}`, { signal: controller.signal });
         if (!response.ok || controller.signal.aborted) return;
         const items: PaymentSuggestion[] = await response.json();
         if (!controller.signal.aborted) setMatches({ term, items });
@@ -37,10 +37,11 @@ export function PaymentFilters({ query, locale, purposes, overdue }: {
       }
     }, 200);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [term]);
+  }, [term, query.seller]);
   const listedPurposes = query.purpose && !purposes.includes(query.purpose) ? [query.purpose, ...purposes] : purposes;
   return (
     <form action={futurePaymentsPath} className="payment-filters">
+      {query.seller && <input type="hidden" name="seller" value={query.seller} />}
       <div className="field">
         <label htmlFor="payment-search">{t.paymentSearch}</label>
         <input id="payment-search" name="q" type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={80} />
@@ -77,7 +78,7 @@ export function PaymentFilters({ query, locale, purposes, overdue }: {
       <div className="payment-filter-actions">
         <button type="submit" className="button-primary">{t.apply}</button>
         {(query.q || query.purpose || query.category || query.status || query.method || query.from || query.to || query.min || query.max) &&
-          <Link href={futurePaymentsPath} className="button-link button-secondary">{t.clearFilters}</Link>}
+          <Link href={paymentUrl({ ...query, page: 1, q: "", purpose: "", category: "", method: undefined, status: undefined, from: "", to: "", min: "", max: "" })} className="button-link button-secondary">{t.clearFilters}</Link>}
       </div>
     </form>
   );
@@ -107,7 +108,7 @@ export function PaymentForm({ id, payment, query, today, locale, closeUrl }: {
         <input id="payment-purpose" name="purpose" required maxLength={120} defaultValue={payment?.purpose} />
       </div>
       <div className="setting-row"><label htmlFor="payment-payee">{t.paymentPayee}</label>
-        <input id="payment-payee" name="payee" required maxLength={120} defaultValue={payment?.payee} />
+        <input id="payment-payee" name="payee" readOnly value={payment?.payee ?? query.seller} />
       </div>
       <div className="setting-row"><label htmlFor="payment-category">{t.paymentCategory}</label>
         <input id="payment-category" name="category" required maxLength={80} defaultValue={payment?.category} />
@@ -158,4 +159,16 @@ export function PaymentManagement({ id, revision, operation, query, today, local
       </div>
     </form>
   );
+}
+
+export function PaymentSellerForm({ locale }: { locale: Locale }) {
+  const t = messages[locale];
+  const [state, action, pending] = useActionState(savePaymentSeller, {});
+  return <form action={action} className="account-panel worker-form">
+    <div className="setting-row"><label htmlFor="payment-seller-name">{t.paymentSeller}</label>
+      <input name="name" id="payment-seller-name" required maxLength={120} />
+    </div>
+    {state.error && <p className="form-error" role="alert">{t[state.error]}</p>}
+    <div className="account-actions"><button type="submit" className="button-primary" disabled={pending}>{t.save}</button></div>
+  </form>;
 }

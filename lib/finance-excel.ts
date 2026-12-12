@@ -35,9 +35,10 @@ function ledgerHeaders(locale: Locale, legacy = false) {
     ...(legacy ? [t.currency] : []), t.counterparty, t.paymentMethod, t.usdRate, t.paymentComment];
 }
 
-export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale, accountBalance?: { totals: FinanceTotals; opening: OpeningBalances }) {
+export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale, accountBalance?: { totals: FinanceTotals; opening: OpeningBalances; transferOnly?: boolean }) {
   const t = messages[locale];
-  const totals = new Map(["totalLabel", ...paymentMethods].map(key => [key, {
+  const methods = accountBalance?.transferOnly ? ["transfer"] as const : paymentMethods;
+  const totals = new Map(["totalLabel", ...methods].map(key => [key, {
     income: BigInt(0), expense: BigInt(0), missingIncome: false, missingExpense: false,
   }]));
   const columns = (entries ? ledgerHeaders(locale) : localizedHeaders(locale, t.usdRate, true))
@@ -63,15 +64,16 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
     }
   }
   return tableWorkbook(request, entries ? "dargoh-finance" : "dargoh-finance-template", t.finance, columns, rows(), {
-    footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale)], ...(["totalLabel", ...paymentMethods] as const).map(key => {
+    footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale), `${t.financeKassa} (UZS)`], ...(["totalLabel", ...methods] as const).map(key => {
       const total = totals.get(key)!;
-      const balance = accountBalance
-        ? financeSummary(accountBalance.totals, "balance", key === "totalLabel" ? paymentMethods : [key], accountBalance.opening)
-        : total.missingIncome || total.missingExpense ? null : total.income - total.expense;
+      const balance = total.missingIncome || total.missingExpense ? null : total.income - total.expense;
+      const kassa = accountBalance
+        ? financeSummary(accountBalance.totals, "balance", key === "totalLabel" ? methods : [key], accountBalance.opening)
+        : balance;
       return [t[key],
         total.missingIncome ? "—" : excelMoney(total.income, "UZS"),
         total.missingExpense ? "—" : excelMoney(total.expense, "UZS"),
-        balance === null ? "—" : excelMoney(balance, "UZS")];
+        balance === null ? "—" : excelMoney(balance, "UZS"), kassa === null ? "—" : excelMoney(kassa, "UZS")];
     })] : [],
   });
 }
@@ -91,14 +93,20 @@ export async function readWorkbook(bytes: Buffer) {
   if (!sheet || book.worksheets.length !== 1 || !columns) return { error: "excelFormat" as const };
 
   let lastDataRow = sheet.rowCount;
-  if (ledgerFormats.includes(columns) && sheet.rowCount >= 7) {
-    const footerStart = sheet.rowCount - 4;
-    const hasFooter = (["ru", "uz"] as const).some(locale => {
-      const t = messages[locale];
-      return [t.paymentMethod, ...totalHeaders(locale)].every((label, index) => sheet.getRow(footerStart).getCell(index + 1).value === label)
-        && (["totalLabel", ...paymentMethods] as const).every((key, index) => sheet.getRow(footerStart + index + 1).getCell(1).value === t[key]);
-    });
-    if (hasFooter && sheet.getRow(footerStart - 1).actualCellCount === 0) lastDataRow = footerStart - 2;
+  if (ledgerFormats.includes(columns)) {
+    for (const keys of [["totalLabel", ...paymentMethods], ["totalLabel", "transfer"]] as const) {
+      const footerStart = sheet.rowCount - keys.length;
+      if (footerStart < 3 || sheet.getRow(footerStart - 1).actualCellCount !== 0) continue;
+      const hasFooter = (["ru", "uz"] as const).some(locale => {
+        const t = messages[locale];
+        return [t.paymentMethod, ...totalHeaders(locale)].every((label, index) => sheet.getRow(footerStart).getCell(index + 1).value === label)
+          && keys.every((key, index) => sheet.getRow(footerStart + index + 1).getCell(1).value === t[key]);
+      });
+      if (hasFooter) {
+        lastDataRow = footerStart - 2;
+        break;
+      }
+    }
   } else if (sheet.rowCount >= 4) {
     const label = sheet.getRow(sheet.rowCount - 1);
     const total = sheet.getRow(sheet.rowCount);

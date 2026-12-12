@@ -33,8 +33,8 @@ function QueryFields({ query }: { query: FinanceQuery }) {
   );
 }
 
-export function EntryForm({ locale, id, entry, query, closeUrl, today }: {
-  locale: Locale; id: string; entry?: FinanceEntry; query: FinanceQuery; closeUrl: string; today: string;
+export function EntryForm({ locale, id, entry, query, closeUrl, today, transferOnly = false }: {
+  locale: Locale; id: string; entry?: FinanceEntry; query: FinanceQuery; closeUrl: string; today: string; transferOnly?: boolean;
 }) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(saveEntry, {});
@@ -75,7 +75,7 @@ export function EntryForm({ locale, id, entry, query, closeUrl, today }: {
         <label htmlFor="entry-date">{t.date}</label>
         <input id="entry-date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
       </div>
-      <PaymentMethodFields id="entry-method" locale={locale} method={method} onChange={setMethod} initialComment={entry?.paymentComment} />
+      {transferOnly ? <input type="hidden" name="method" value="transfer" /> : <PaymentMethodFields id="entry-method" locale={locale} method={method} onChange={setMethod} initialComment={entry?.paymentComment} />}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link className="button-link button-secondary" href={closeUrl} replace scroll={false}>{t.cancel}</Link>

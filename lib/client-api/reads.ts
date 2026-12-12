@@ -89,26 +89,28 @@ export const reads: readonly Endpoint[] = [
   read("profile", signedInRoles, "Read your identity, role and profile revision.", ({ account }) => ({
     id: account._id, fullName: account.fullName ?? null, username: account.username ?? "director", role: account.role, revision: account.revision ?? null,
   })),
-  read("finance", ledgerRoles, "Read individual dated ledger entries with chronological UZS balances across the full ledger. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
-    async ({ query, locale }) => {
+  read("finance", ledgerRoles, "Read individual dated ledger entries with chronological UZS balances within the selected rows. Filters are kind, method, start and end, with sort and page. Start alone matches one day. Pass id for one entry.",
+    async ({ query, locale, account }) => {
       const rate = await getLegacyUsdRate();
-      if (query.id) return nonNull(await findFinance(recordId(query), rate));
+      if (query.id) return nonNull(await findFinance(recordId(query), rate, account.role === "treasurer"));
       const page = pageNumber(query);
-      return pageOf(await listFinanceLedger({ ...parseFinanceQuery(query), page }, pageSize, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", rate), page);
+      return pageOf(await listFinanceLedger({ ...parseFinanceQuery(query), page, ...(account.role === "treasurer" ? { method: "transfer" as const } : {}) }, pageSize, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", rate, account.role === "treasurer"), page);
     }, "?method=transfer&sort=newest&start=2026-12-01&end=2026-12-05&page=1"),
-  read("finance/summary", ledgerRoles, "Get filtered UZS income and expenses and the current balance by payment method and overall. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
-    async ({ query }) => {
+  read("finance/summary", ledgerRoles, "Get filtered UZS income, expenses and balance, plus current Kassa by payment method and overall. Period is all, daily, weekly or monthly. Unknown conversions return null for affected totals.",
+    async ({ query, account }) => {
+      const transferOnly = account.role === "treasurer";
       const parsed = parseFinanceQuery(query);
-      const { totals, filteredTotals, opening } = await financeSummaryData(parsed, await getLegacyUsdRate());
+      const { totals, filteredTotals, opening } = await financeSummaryData(parsed, await getLegacyUsdRate(), transferOnly);
       function summarize(methods: readonly typeof paymentMethods[number][]) {
         return {
           income: financeSummary(filteredTotals, "income", methods),
           expense: financeSummary(filteredTotals, "expense", methods),
-          balance: financeSummary(totals, "balance", methods, opening),
+          balance: financeSummary(filteredTotals, "balance", methods),
+          kassa: financeSummary(totals, "balance", methods, opening),
         };
       }
-      return { period: parsed.period, currency: "UZS", totals: summarize(paymentMethods),
-        methods: { cash: summarize(["cash"]), transfer: summarize(["transfer"]), other: summarize(["other"]) } };
+      return { period: parsed.period, currency: "UZS", totals: summarize(transferOnly ? ["transfer"] : paymentMethods),
+        methods: transferOnly ? { transfer: summarize(["transfer"]) } : { cash: summarize(["cash"]), transfer: summarize(["transfer"]), other: summarize(["other"]) } };
     }, "?period=monthly"),
   read("debts/creditors", financeRoles, "List creditors grouped by name with combined UZS balances. Filter by q, status and order.",
     async ({ query }) => {

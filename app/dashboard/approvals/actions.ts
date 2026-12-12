@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { approvalId, approvals, type Approval } from "@/lib/approval-data";
 import { approvalReasonLimit, approvalsPath, type ApprovalTarget } from "@/lib/approvals";
-import { requireAccountant, financeEntries, financeEditable } from "@/lib/finance-data";
+import { requireAccountant, financeEntries, financeEditable, treasuryActors } from "@/lib/finance-data";
 import { amountField, financePath, rateField, type Currency } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { requireWarehouseman, warehouseProducts } from "@/lib/warehouse-data";
@@ -43,7 +43,7 @@ export async function requestApproval(target: ApprovalTarget, reason: unknown): 
     };
     let title: string | undefined;
     if (target.scope === "finance") {
-      const entry = await financeEntries().findOne({ _id: target.id, revision: target.revision, ...financeEditable });
+      const entry = await financeEntries().findOne({ _id: target.id, revision: target.revision, ...financeEditable, createdBy: { $nin: [...await treasuryActors()] } });
       title = entry?.name;
       if (entry) {
         field("date", entry.date);
