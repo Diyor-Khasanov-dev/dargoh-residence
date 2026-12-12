@@ -4,11 +4,11 @@ import { supplierPermissionsPath } from "@/lib/approvals";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { supplyExpenses, visibleSupply } from "@/lib/supply-data";
-import { financeUrl, gaznaPath } from "@/lib/finance";
+import { financeUrl, bankPath } from "@/lib/finance";
 import { debtUrl } from "@/lib/debts";
 import { paymentUrl } from "@/lib/future-payments";
 import { requestsUrl } from "@/lib/warehouse-requests";
-import { factoryUrl, productUrl } from "@/lib/warehouse";
+import { productUrl, warehousePath } from "@/lib/warehouse";
 import { supplyUrl } from "@/lib/supply";
 import { requirePermissionRecipient, listGrantedPermissions, permissionStillAvailable } from "@/lib/permission-inbox";
 import { tablePage, tableUrl } from "@/lib/table-query";
@@ -49,13 +49,13 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
         const revision = revisions.get(entry.id);
         const available = availability[index];
         const status = entry.status === "used" ? t.approvalUsed : available ? t.approvalApproved : t.permissionStale;
-        const target = entry.scope === "finance" ? financeUrl(undefined, entry.id, actor.role === "treasurer" ? gaznaPath : undefined)
-          : entry.scope === "debt" ? debtUrl(undefined, entry.id)
-          : entry.scope === "futurePayment" ? paymentUrl(undefined, entry.id)
+        const target = entry.scope === "finance" ? financeUrl(undefined, entry.id, actor.role === "treasurer" ? bankPath : undefined)
+          : entry.scope === "debt" ? debtUrl(undefined, `${entry.operation}-${entry.id}`)
+          : entry.scope === "futurePayment" ? paymentUrl(undefined, `${entry.operation}-${entry.id}`)
           : entry.scope === "request" ? requestsUrl(1, entry.id)
-          : entry.scope === "factory" ? factoryUrl(entry.id)
-          : entry.scope === "product" ? productUrl(entry.id)
-          : entry.scope === "movement" && entry.productId ? productUrl(entry.productId, entry.id)
+          : entry.scope === "factory" ? tableUrl(warehousePath, { factory: entry.id, operation: `factory-${entry.operation}` })
+          : entry.scope === "product" ? productUrl(entry.id, entry.operation === "delete" ? "remove" : "product")
+          : entry.scope === "movement" && entry.productId ? productUrl(entry.productId, entry.operation === "delete" ? `delete-${entry.id}` : entry.id)
           : revision !== undefined ? supplyUrl(1, available ? `manage-${entry.id}` : entry.id) : null;
         return <li key={entry._id} className="finance-card approval-card">
           <div>
@@ -68,7 +68,7 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
           <div className="supplier-permission-actions">
             <span className="worker-status" data-status={available ? "active" : "scheduled"}>{status}</span>
             {target && (entry.scope === "supply" || available) && <Link className={`button-link ${available ? "button-primary" : "button-secondary"}`}
-              href={target}>{entry.scope === "supply" ? t.openPermissionSupply : t.openPermissionRecord}</Link>}
+              href={target} prefetch={false}>{entry.scope === "supply" ? t.openPermissionSupply : t.openPermissionRecord}</Link>}
           </div>
         </li>;
       })}

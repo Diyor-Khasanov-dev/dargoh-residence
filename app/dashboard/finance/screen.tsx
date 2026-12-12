@@ -9,7 +9,7 @@ import { creditorUrl, debtUrl } from "@/lib/debts";
 import { approvalStatus } from "@/lib/approval-data";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import { financeSummaryData, findFinance, financeEntries, financeMutationFilter, getLegacyUsdRate, listFinanceLedger, requireLedger } from "@/lib/finance-data";
-import { financePeriodBounds, financePeriods, financeUrl, financePath, gaznaPath, type FinanceQuery, parseFinanceQuery, paymentMethods, rateField, financeMoney, financeSummary } from "@/lib/finance";
+import { financePeriodBounds, financePeriods, financeUrl, financePath, bankPath, type FinanceQuery, parseFinanceQuery, paymentMethods, rateField, financeMoney, financeSummary } from "@/lib/finance";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { employmentToday } from "@/lib/workers";
@@ -22,13 +22,13 @@ const pageSize = 25;
 
 export async function FinanceScreen({ searchParams, treasury = false }: { searchParams: PageProps<"/dashboard/finance">["searchParams"]; treasury?: boolean }) {
   const account = await requireLedger();
-  const path = treasury ? gaznaPath : financePath;
+  const path = treasury ? bankPath : financePath;
   const url = (query?: FinanceQuery, entry?: string) => financeUrl(query, entry, path);
   const canImport = !treasury && account.role === "accountant";
   const canEdit = treasury ? account.role === "treasurer" : canImport;
   const [locale, params] = await Promise.all([getLocale(), searchParams]);
   const t = messages[locale];
-  if (!treasury && account.role === "treasurer") redirect(financeUrl(parseFinanceQuery(params), typeof params.entry === "string" ? params.entry : undefined, gaznaPath));
+  if (!treasury && account.role === "treasurer") redirect(financeUrl(parseFinanceQuery(params), typeof params.entry === "string" ? params.entry : undefined, bankPath));
   const transferOnly = treasury;
   const methods = transferOnly ? ["transfer"] as const : paymentMethods;
   const query = parseFinanceQuery(transferOnly ? { ...params, method: "transfer" } : params);
@@ -79,8 +79,8 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
     <section aria-labelledby="finance-heading">
       <header className="dashboard-heading workers-heading">
         <div>
-          <h1 id="finance-heading">{treasury ? t.gazna : t.finance}</h1>
-          <p className="intro">{treasury ? t.gaznaDescription : t.financeDescription}</p>
+          <h1 id="finance-heading">{treasury ? t.bank : t.finance}</h1>
+          <p className="intro">{treasury ? t.bankDescription : t.financeDescription}</p>
         </div>
         <div className="finance-toolbar">
             <a href={exportUrl} className="button-link button-secondary"><Download size={17} aria-hidden="true" /> {t.excelExport}</a>

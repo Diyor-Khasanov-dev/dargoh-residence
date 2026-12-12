@@ -38,7 +38,7 @@ export function parseFinanceQuery(values: { page?: unknown; sort?: unknown; kind
 
 export const financePath = "/dashboard/finance";
 
-export const gaznaPath = "/dashboard/gazna";
+export const bankPath = "/dashboard/bank";
 
 export function financeUrl(query?: FinanceQuery, entry?: string, path = financePath) {
   const params = new URLSearchParams();
