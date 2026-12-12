@@ -13,7 +13,7 @@ import { signOut } from "./sign-out";
 import { messages, type Locale } from "@/lib/messages";
 import { futurePaymentsPath } from "@/lib/future-payments";
 import { debtsPath } from "@/lib/debts";
-import { canViewFinance, financePath, gaznaPath } from "@/lib/finance";
+import { canViewFinance, financePath, bankPath } from "@/lib/finance";
 import { requestsPath } from "@/lib/warehouse-requests";
 import { canViewWarehouse, warehousePath } from "@/lib/warehouse";
 import { supplyPath } from "@/lib/supply";
@@ -24,7 +24,7 @@ const notificationsPath = "/dashboard/notifications";
 const destinations = [
   { href: "/dashboard", label: "dashboard", icon: LayoutDashboard },
   { href: financePath, label: "finance", icon: WalletCards },
-  { href: gaznaPath, label: "gazna", icon: WalletCards },
+  { href: bankPath, label: "bank", icon: WalletCards },
   { href: debtsPath, label: "debts", icon: HandCoins },
   { href: futurePaymentsPath, label: "futurePayments", icon: CalendarClock },
   { href: warehousePath, label: "warehouse", icon: Warehouse },
@@ -50,14 +50,14 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
   const currentSection = pathname === notificationsPath ? t.notifications
     : pathname.startsWith("/dashboard/settings") ? t[role === "director" ? "settings" : "profile"]
       : t[currentDestination?.label ?? "dashboard"];
-  const home = role === "treasurer" ? gaznaPath : role === "director" ? financePath : "/dashboard";
+  const home = role === "treasurer" ? bankPath : role === "director" ? financePath : "/dashboard";
   const notificationCount = useBadgeCount(canViewFinance(role) ? "/api/activity-count" : undefined);
   const supplyRequestCount = useBadgeCount(role === "supplier" ? "/api/supply/request-count" : undefined);
   const unreadPermissions = useBadgeCount(role !== "director" ? "/api/supply/permission-count" : undefined, supplierPermissionReadEvent);
   const permissionCount = pathname === supplierPermissionsPath ? 0 : unreadPermissions;
   const links = destinations.filter(({ label }) => {
-    if (role === "treasurer") return label === "gazna" || label === "supplierPermissions";
-    if (label === "gazna") return canViewFinance(role);
+    if (role === "treasurer") return label === "bank" || label === "supplierPermissions";
+    if (label === "bank") return canViewFinance(role);
     if (label === "supplierPermissions") return role !== "director";
     if (label === "dashboard") return role !== "director";
     if (label === "workers" || label === "approvals") return role === "director";

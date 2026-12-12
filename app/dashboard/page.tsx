@@ -1,6 +1,6 @@
 import { AccountantOverview, SupplierOverview } from "./role-overviews";
 import { WarehouseOverview } from "./warehouse/overview";
-import { financePath, gaznaPath } from "@/lib/finance";
+import { financePath, bankPath } from "@/lib/finance";
 import { redirect } from "next/navigation";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
@@ -13,7 +13,7 @@ export async function generateMetadata() {
 export default async function Dashboard() {
   const [session, locale] = await Promise.all([getSession(), getLocale()]);
   if (!session) redirect("/");
-  if (session.role === "treasurer") redirect(gaznaPath);
+  if (session.role === "treasurer") redirect(bankPath);
   if (session.role === "director") redirect(financePath);
   if (session.role === "warehouseman") return <WarehouseOverview locale={locale} />;
   if (session.role === "supplier") return <SupplierOverview locale={locale} actor={{ _id: session._id, role: session.role, fullName: session.fullName }} />;

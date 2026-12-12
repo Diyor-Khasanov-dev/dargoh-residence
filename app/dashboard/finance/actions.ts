@@ -7,7 +7,7 @@ import { Decimal128, MongoServerError } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { completeMutation } from "@/lib/mutation-result";
 import { financeMutationFilter, financeVisible, financeEntries, requireLedger } from "@/lib/finance-data";
-import { currencies, entryKinds, financePath, financeUrl, gaznaPath, parsePaymentComment, parseAmount, parseFinanceQuery, parseRate, paymentMethods } from "@/lib/finance";
+import { currencies, entryKinds, financePath, financeUrl, bankPath, parsePaymentComment, parseAmount, parseFinanceQuery, parseRate, paymentMethods } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { isEmploymentDate } from "@/lib/workers";
 
@@ -22,7 +22,7 @@ function returnUrl(form: FormData, treasury: boolean) {
   return financeUrl(parseFinanceQuery({
     page: form.get("page"), sort: form.get("sort"), kind: form.get("filterKind"), method: form.get("filterMethod"),
     period: form.get("period"), start: form.get("start"), end: form.get("end"),
-  }), undefined, treasury ? gaznaPath : financePath);
+  }), undefined, treasury ? bankPath : financePath);
 }
 
 function target(form: FormData) {
@@ -86,7 +86,7 @@ export async function saveEntry(_previous: State, form: FormData): Promise<State
   }
 
   revalidatePath(financePath);
-  revalidatePath(gaznaPath);
+  revalidatePath(bankPath);
   completeMutation(returnUrl(form, session.role === "treasurer"));
 }
 
@@ -113,6 +113,6 @@ export async function deleteEntry(_previous: State, form: FormData): Promise<Sta
   }
 
   revalidatePath(financePath);
-  revalidatePath(gaznaPath);
+  revalidatePath(bankPath);
   completeMutation(returnUrl(form, session.role === "treasurer"));
 }

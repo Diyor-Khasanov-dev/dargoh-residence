@@ -1,5 +1,6 @@
-import { exportLedger } from "../../finance/export";
+import { permanentRedirect } from "next/navigation";
+import { bankPath } from "@/lib/finance";
 
 export function GET(request: Request) {
-  return exportLedger(request, true);
+  permanentRedirect(`${bankPath}/excel${new URL(request.url).search}`);
 }

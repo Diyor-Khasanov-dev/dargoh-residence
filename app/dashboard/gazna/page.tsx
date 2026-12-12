@@ -1,11 +1,11 @@
-import { getLocale } from "@/lib/locale";
-import { messages } from "@/lib/messages";
-import { FinanceScreen } from "../finance/screen";
+import { permanentRedirect } from "next/navigation";
+import { bankPath } from "@/lib/finance";
 
-export async function generateMetadata() {
-  return { title: messages[await getLocale()].gazna };
-}
-
-export default function GaznaPage(props: PageProps<"/dashboard/gazna">) {
-  return <FinanceScreen treasury searchParams={props.searchParams} />;
+export default async function LegacyBankPage({ searchParams }: PageProps<"/dashboard/gazna">) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) {
+    if (typeof value === "string") params.set(key, value);
+    else for (const item of value ?? []) params.append(key, item);
+  }
+  permanentRedirect(params.size ? `${bankPath}?${params}` : bankPath);
 }

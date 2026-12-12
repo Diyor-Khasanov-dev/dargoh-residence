@@ -1361,3 +1361,44 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
   align-items: center;
   gap: 0.5rem;
 }
+
+.payment-method-options {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .4rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.payment-method-options legend {
+  margin-block-end: .45rem;
+  font-weight: 700;
+}
+
+.payment-method-option {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-block-size: 2.75rem;
+  padding: .45rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.payment-method-option:has(:checked) {
+  border-color: var(--gold-ink);
+  background: var(--gold-soft);
+}
+
+.payment-method-option input {
+  flex: none;
+  inline-size: 1rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--gold-ink);
+}

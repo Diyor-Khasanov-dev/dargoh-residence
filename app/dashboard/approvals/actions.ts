@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { approvalId, approvals, type Approval } from "@/lib/approval-data";
-import { approvalReasonLimit, approvalsPath, type ApprovalTarget } from "@/lib/approvals";
+import { approvalReasonLimit, approvalsPath, parseApprovalTarget, supplierPermissionsPath, type ApprovalTarget } from "@/lib/approvals";
 import { requireAccountant, requireLedger, financeEntries, financeMutationFilter } from "@/lib/finance-data";
-import { amountField, financePath, gaznaPath, rateField, type Currency } from "@/lib/finance";
+import { amountField, financePath, bankPath, rateField, type Currency } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { requireWarehouseman, warehouseProducts } from "@/lib/warehouse-data";
 import { quantityField } from "@/lib/quantity";
@@ -26,10 +26,9 @@ function amount(value: { toString(): string }, currency: Currency | "USDT" = "UZ
   return `${amountField(value.toString())} ${currency}`;
 }
 
-export async function requestApproval(target: ApprovalTarget, reason: unknown): Promise<RequestState> {
-  if (!target || !["finance", "supply", "product", "movement", "request", "debt", "futurePayment", "factory"].includes(target.scope) ||
-    !["edit", "delete"].includes(target.operation) || !isWarehouseId(target.id) ||
-    !Number.isSafeInteger(target.revision) || target.revision < 0) return { error: "checkFields" };
+export async function requestApproval(input: ApprovalTarget, reason: unknown): Promise<RequestState> {
+  const target = input && parseApprovalTarget(input);
+  if (!target) return { error: "checkFields" };
 
   const account = target.scope === "finance" ? await requireLedger()
     : (target.scope === "debt" || target.scope === "futurePayment") ? await requireAccountant()
@@ -133,11 +132,9 @@ export async function requestApproval(target: ApprovalTarget, reason: unknown): 
     }
     if (!title) return { error: "approvalStale" };
 
-    const sanitized = { scope: target.scope, id: target.id, revision: target.revision, operation: target.operation,
-      ...(target.scope === "movement" ? { productId: target.productId } : {}) };
-    await approvals().updateOne({ _id: approvalId(account._id, sanitized) }, {
+    await approvals().updateOne({ _id: approvalId(account._id, target) }, {
       $setOnInsert: {
-        ...sanitized, actor: account._id, actorName: account.fullName ?? account.username ?? account.role,
+        ...target, actor: account._id, actorName: account.fullName ?? account.username ?? account.role,
         title, reason: comment, details, status: "pending", requestedAt: new Date(),
       },
     }, { upsert: true });
@@ -145,15 +142,20 @@ export async function requestApproval(target: ApprovalTarget, reason: unknown): 
     console.error("Approval request failed", error instanceof Error ? error.name : "Unknown error");
     return { error: "saveError" };
   }
-  revalidatePath(approvalsPath);
-  if (target.scope === "request") revalidatePath(requestsPath);
-  else if (target.scope === "debt") revalidatePath(debtsPath);
-  else if (target.scope === "futurePayment") revalidatePath(futurePaymentsPath);
-  else if (target.scope === "finance") {
-    revalidatePath(financePath);
-    revalidatePath(gaznaPath);
-  } else revalidatePath(target.scope === "supply" ? supplyPath : warehousePath, "layout");
+  revalidateApprovalViews(target.scope);
   return { submitted: true };
+}
+
+function revalidateApprovalViews(scope: ApprovalTarget["scope"]) {
+  revalidatePath(approvalsPath);
+  revalidatePath(supplierPermissionsPath);
+  if (scope === "request") revalidatePath(requestsPath);
+  else if (scope === "debt") revalidatePath(debtsPath);
+  else if (scope === "futurePayment") revalidatePath(futurePaymentsPath);
+  else if (scope === "finance") {
+    revalidatePath(financePath);
+    revalidatePath(bankPath);
+  } else revalidatePath(scope === "supply" ? supplyPath : warehousePath, "layout");
 }
 
 export async function decideApproval(form: FormData) {
@@ -162,6 +164,8 @@ export async function decideApproval(form: FormData) {
   const decision = form.get("decision");
   if (typeof id !== "string" || id.length > 500 || (decision !== "approved" && decision !== "rejected")) return;
 
-  await approvals().updateOne({ _id: id, status: "pending" }, { $set: { status: decision, decidedAt: new Date() } });
-  revalidatePath(approvalsPath);
+  const result = await approvals().findOneAndUpdate({ _id: id, status: "pending" },
+    { $set: { status: decision, decidedAt: new Date() } }, { projection: { scope: 1 } });
+  if (result) revalidateApprovalViews(result.scope);
+  else revalidatePath(approvalsPath);
 }
