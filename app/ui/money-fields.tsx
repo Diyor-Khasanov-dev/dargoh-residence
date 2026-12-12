@@ -56,16 +56,24 @@ export function MoneyFields({ id, locale, label, initial, onEquivalent, name = "
   </>;
 }
 
-export function PaymentMethodFields({ id, locale, method, onChange, initialComment }: {
-  id: string; locale: Locale; method: string; onChange: (method: string) => void; initialComment?: string;
+export function PaymentMethodFields({ id, locale, method, onChange, initialComment, showAll = false }: {
+  id: string; locale: Locale; method: string; onChange: (method: string) => void; initialComment?: string; showAll?: boolean;
 }) {
   const t = messages[locale];
   const [comment, setComment] = useState(initialComment ?? "");
   return <>
-    <div className="setting-row"><label htmlFor={id}>{t.paymentMethod}</label>
+    {showAll ? <div className="setting-row">
+      <fieldset id={id} className="payment-method-options">
+        <legend>{t.paymentMethod}</legend>
+        {paymentMethods.map(value => <label key={value} className="payment-method-option">
+          <input type="radio" name="method" value={value} required checked={method === value} onChange={() => onChange(value)} />
+          {t[value]}
+        </label>)}
+      </fieldset>
+    </div> : <div className="setting-row"><label htmlFor={id}>{t.paymentMethod}</label>
       <Dropdown id={id} name="method" required placeholder={t.paymentMethod} value={method} onChange={onChange}
         options={paymentMethods.map(value => ({ value, label: t[value] }))} />
-    </div>
+    </div>}
     {method === "other" && <div className="setting-row"><label htmlFor={`${id}-comment`}>{t.paymentComment}</label>
       <input id={`${id}-comment`} name="paymentComment" value={comment} onChange={event => setComment(event.target.value)} maxLength={240} />
     </div>}

@@ -78,6 +78,8 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
   });
 }
 
+const previousTransferLabels = { ru: "Перевод", uz: "O‘tkazma" } satisfies Record<Locale, string>;
+
 export async function readWorkbook(bytes: Buffer) {
   const book = await openWorkbook(bytes);
   const [sheet] = book.worksheets;
@@ -100,7 +102,10 @@ export async function readWorkbook(bytes: Buffer) {
       const hasFooter = (["ru", "uz"] as const).some(locale => {
         const t = messages[locale];
         return [t.paymentMethod, ...totalHeaders(locale)].every((label, index) => sheet.getRow(footerStart).getCell(index + 1).value === label)
-          && keys.every((key, index) => sheet.getRow(footerStart + index + 1).getCell(1).value === t[key]);
+          && keys.every((key, index) => {
+            const value = sheet.getRow(footerStart + index + 1).getCell(1).value;
+            return value === t[key] || (key === "transfer" && value === previousTransferLabels[locale]);
+          });
       });
       if (hasFooter) {
         lastDataRow = footerStart - 2;
@@ -143,7 +148,9 @@ export async function readWorkbook(bytes: Buffer) {
     const date = excelDate(rawDate);
     const currency = currencies.find((value) => value === rawCurrency);
     const kind = entryKinds.find((value) => value === rawKind || messages.ru[value] === rawKind || messages.uz[value] === rawKind);
-    const method = paymentMethods.find((value) => value === rawMethod || messages.ru[value] === rawMethod || messages.uz[value] === rawMethod);
+    const method = rawMethod === previousTransferLabels.ru || rawMethod === previousTransferLabels.uz
+      ? "transfer"
+      : paymentMethods.find((value) => value === rawMethod || messages.ru[value] === rawMethod || messages.uz[value] === rawMethod);
     const counterparty = typeof rawCounterparty === "string" ? rawCounterparty.trim().replace(/\s+/gu, " ") : "";
     const usdRate = currency === "USD" && (typeof rawRate === "string" || typeof rawRate === "number")
       ? parseRate(String(rawRate)) : null;

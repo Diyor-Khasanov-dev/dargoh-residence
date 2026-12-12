@@ -119,7 +119,7 @@ export function PaymentForm({ id, payment, query, today, locale, closeUrl }: {
         <input id="payment-due" name="dueDate" type="date" required defaultValue={payment?.dueDate ?? today} />
       </div>
       <MoneyFields id="payment" locale={locale} label={t.amount} initial={payment} />
-      <PaymentMethodFields id="planned-method" locale={locale} method={method} onChange={setMethod} initialComment={payment?.paymentComment} />
+      <PaymentMethodFields showAll id="planned-method" locale={locale} method={method} onChange={setMethod} initialComment={payment?.paymentComment} />
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
