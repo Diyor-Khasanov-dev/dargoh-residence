@@ -73,9 +73,10 @@ export function supplyMoney(value: bigint, locale: string, currency: Currency = 
 export const supplyOrders = ["newest", "oldest", "name", "seller"] as const;
 export const supplyStatuses = ["verified", "unverified"] as const;
 
-export function supplyQuery(params: { q?: unknown; order?: unknown; status?: unknown }) {
+export function supplyQuery(params: { q?: unknown; order?: unknown; status?: unknown; seller?: unknown }) {
   const q = typeof params.q === "string" ? params.q.slice(0, 120).replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
-  return { q: q || undefined, order: tableOrder(supplyOrders, params.order), status: tableOrder(supplyStatuses, params.status) };
+  const seller = typeof params.seller === "string" ? params.seller.slice(0, 120).trim() : "";
+  return { q: q || undefined, seller: seller || undefined, order: tableOrder(supplyOrders, params.order), status: tableOrder(supplyStatuses, params.status) };
 }
 
 export function supplyMeasurements(entry: Pick<SupplyExpense, "quantity" | "unit" | "conversionUnit" | "factor">) {

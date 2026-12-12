@@ -10,6 +10,7 @@ export type FuturePayment = {
   purpose: string;
   payee: string;
   category: string;
+  startDate?: string;
   dueDate: string;
   amount: Decimal128;
   sourceAmount?: Decimal128 | null;
@@ -39,24 +40,32 @@ export function findPayments(query: PaymentQuery, today: string) {
   if (query.status === "paymentPlanned" || query.status === "paymentOverdue") {
     conditions.push({ registeredDate: { $exists: false }, dueDate: query.status === "paymentPlanned" ? { $gte: today } : { $lt: today } });
   }
-  if (query.from || query.to) conditions.push({
-    dueDate: { ...(query.from ? { $gte: query.from } : {}), ...(query.to ? { $lte: query.to } : {}) },
-  });
+  if (query.from) conditions.push({ dueDate: { $gte: query.from } });
+  if (query.to) conditions.push({ $expr: { $lte: [{ $ifNull: ["$startDate", "$dueDate"] }, query.to] } });
   const min = paymentAmountBound(query.min), max = paymentAmountBound(query.max);
   if (min !== null || max !== null) conditions.push({ amount: {
     ...(min === null ? {} : { $gte: Decimal128.fromString(min.toString()) }),
     ...(max === null ? {} : { $lte: Decimal128.fromString(max.toString()) }),
   } });
   if (query.method) conditions.push({ method: query.method });
-  if (query.seller) conditions.push({ payee: sellerPattern(query.seller) });
+  if (query.seller) conditions.push({ payee: categoryPattern(query.seller) });
   if (query.purpose) conditions.push({ purpose: query.purpose });
-  if (query.category) conditions.push({ category: query.category });
+  if (query.category) conditions.push({ category: categoryPattern(query.category) });
   if (query.q) {
     const literal = new RegExp(query.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     conditions.push({ $or: [{ purpose: literal }, { payee: literal }] });
   }
   const order: Sort = query.order === "largest" ? { amount: -1, dueDate: 1, _id: 1 }
     : query.order === "deadlineDescending" ? { dueDate: -1, _id: -1 } : { dueDate: 1, _id: 1 };
+  if (query.order === "startAscending" || query.order === "startDescending") {
+    const direction = query.order === "startAscending" ? 1 : -1;
+    return futurePayments().aggregate<FuturePayment>([
+      { $match: { $and: conditions } },
+      { $set: { periodStart: { $ifNull: ["$startDate", "$dueDate"] } } },
+      { $sort: { periodStart: direction, dueDate: direction, _id: direction } },
+      { $unset: "periodStart" },
+    ]);
+  }
   return futurePayments().find({ $and: conditions }).sort(order);
 }
 
@@ -72,44 +81,44 @@ export function countPaymentReminders(today: string) {
   return futurePayments().countDocuments(reminderFilter(today), { limit: 100 });
 }
 
-export async function plannedPaymentSummary(today: string, seller?: string) {
+export async function plannedPaymentSummary(today: string, category?: string) {
   const [summary] = await futurePayments().aggregate<{ total: Decimal128; overdue: number }>([
-    { $match: { ...activePayments, registeredDate: { $exists: false }, ...(seller ? { payee: sellerPattern(seller) } : {}) } },
+    { $match: { ...activePayments, registeredDate: { $exists: false }, ...(category ? { category: categoryPattern(category) } : {}) } },
     { $group: { _id: null, total: { $sum: "$amount" },
       overdue: { $sum: { $cond: [{ $lt: ["$dueDate", today] }, 1, 0] } } } },
   ]).toArray();
   return { total: BigInt(summary?.total.toString() ?? "0"), overdue: summary?.overdue ?? 0 };
 }
 
-export async function plannedPaymentPurposes(seller?: string) {
+export async function plannedPaymentPurposes(category?: string) {
   const rows = await futurePayments().aggregate<{ _id: string }>([
-    { $match: { ...activePayments, ...(seller ? { payee: sellerPattern(seller) } : {}) } }, { $group: { _id: "$purpose" } }, { $sort: { _id: 1 } }, { $limit: 150 },
+    { $match: { ...activePayments, ...(category ? { category: categoryPattern(category) } : {}) } }, { $group: { _id: "$purpose" } }, { $sort: { _id: 1 } }, { $limit: 150 },
   ]).toArray();
   return rows.map(row => row._id);
 }
 
-function sellerPattern(name: string) {
+function categoryPattern(name: string) {
   return new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i");
 }
 
-export function paymentSellers() {
-  return getDatabase().collection<{ _id: string; name: string }>("future_payment_sellers");
+export function paymentCategories() {
+  return getDatabase().collection<{ _id: string; name: string }>("future_payment_categories");
 }
 
-export async function findPaymentSeller(name: string) {
-  const stored = await paymentSellers().findOne({ _id: name.normalize("NFKC").toLowerCase() });
+export async function findPaymentCategory(name: string) {
+  const stored = await paymentCategories().findOne({ _id: name.normalize("NFKC").toLowerCase() });
   if (stored) return stored.name;
-  const legacy = await futurePayments().findOne({ ...activePayments, payee: sellerPattern(name) }, { projection: { payee: 1 } });
-  return legacy?.payee;
+  const legacy = await futurePayments().findOne({ ...activePayments, category: categoryPattern(name) }, { projection: { category: 1 } });
+  return legacy?.category;
 }
 
-export function listPaymentSellers(today: string) {
+export function listPaymentCategories(today: string) {
   const zero = Decimal128.fromString("0");
   return futurePayments().aggregate<{ _id: string; total: Decimal128; overdue: number }>([
     { $match: activePayments },
-    { $project: { name: "$payee", total: { $cond: [{ $eq: [{ $type: "$registeredDate" }, "missing"] }, "$amount", zero] },
+    { $project: { name: "$category", total: { $cond: [{ $eq: [{ $type: "$registeredDate" }, "missing"] }, "$amount", zero] },
       overdue: { $cond: [{ $and: [{ $eq: [{ $type: "$registeredDate" }, "missing"] }, { $lt: ["$dueDate", today] }] }, 1, 0] } } },
-    { $unionWith: { coll: paymentSellers().collectionName, pipeline: [{ $project: { name: 1, total: { $literal: zero }, overdue: { $literal: 0 } } }] } },
+    { $unionWith: { coll: paymentCategories().collectionName, pipeline: [{ $project: { name: 1, total: { $literal: zero }, overdue: { $literal: 0 } } }] } },
     { $group: { _id: "$name", total: { $sum: "$total" }, overdue: { $sum: "$overdue" } } },
     { $sort: { _id: 1 } },
   ], { collation: { locale: "en", strength: 2 } });

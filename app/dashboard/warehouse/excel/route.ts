@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     let number = 0;
     return tableWorkbook(request, "dargoh-warehouse-ledger", t.stockMovement, [
       { header: "№", width: 8 }, { header: t.productName, width: 32 }, { header: t.date, width: 16 },
-      ...[t.receipt, t.issue, t.balance, t.unit, t.factoryName, ...transportFields.map(key => t[key]), t.movementKind].map(header => ({ header, width: 22 })),
+      ...[t.receipt, t.issue, t.balance, t.unit, t.factoryName, ...transportFields.map(key => t[key]), t.movementKind, t.requestNote].map(header => ({ header, width: 22 })),
     ], workbookRows(warehouseLedger({ factory: factory ?? undefined, kind, order: order === "oldest" ? "oldest" : undefined }), row => {
       const unit = row.unit ?? "pieces";
       const scale = unitScale(unit);
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
         row.movement.kind === "receipt" ? row.movement.quantity / scale : null,
         row.movement.kind === "issue" ? row.movement.quantity / scale : null,
         row.balance / scale, t[unit], row.factoryId ? names.get(row.factoryId) : t.unassignedStock,
-        ...transportFields.map(key => row.movement.transport?.[key]), t[row.movement.opening ? "openingStock" : row.movement.kind]];
+        ...transportFields.map(key => row.movement.transport?.[key]), t[row.movement.opening ? "openingStock" : row.movement.kind], row.movement.note];
     }));
   }
   const showMoney = canViewSupplyMoney(actor.role);

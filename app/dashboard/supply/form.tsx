@@ -10,7 +10,7 @@ import { invoiceMaxBytes, invoiceTypes, supplyAmount, type supplyQuery, type Sup
 import { transportFields, transportFieldMaxLength } from "@/lib/warehouse";
 import type { WarehouseRequest } from "@/lib/warehouse-requests";
 import { ConversionField } from "../warehouse/stock-fields";
-import { deleteSupply, saveSupply, verifySupply } from "./actions";
+import { deleteSupply, saveSupply, saveSupplySeller, verifySupply } from "./actions";
 
 type Entry = Omit<SupplyExpense, "createdAt" | "updatedAt" | "deletedAt" | "verifiedAt" | "supplierId" | "invoice"> & { hasInvoice?: boolean };
 
@@ -36,7 +36,6 @@ export function SupplyForm({ id, entry, request, page, query, closeUrl, lockedRe
   const material = entry ?? request;
   const [date, setDate] = useState(entry?.date ?? today);
   const [product, setProduct] = useState(material?.product ?? "");
-  const [from, setFrom] = useState(entry?.from ?? "");
   const [unit, setUnit] = useState<Unit>(material?.unit ?? "pieces");
   const [quantity, setQuantity] = useState(material ? quantityField(material.quantity, material.unit) : "");
   const [alternate, setAlternate] = useState<Unit | "none">(entry?.conversionUnit ?? "none");
@@ -88,7 +87,7 @@ export function SupplyForm({ id, entry, request, page, query, closeUrl, lockedRe
         <textarea id="supply-note" name="note" maxLength={500} defaultValue={entry?.note} />
       </div>
       <div className="setting-row"><label htmlFor="supply-from">{t.supplyFrom}</label>
-        <input id="supply-from" name="from" required maxLength={120} value={from} onChange={(event) => setFrom(event.target.value)} />
+        <input id="supply-from" name="from" readOnly value={entry?.from ?? query.seller ?? ""} />
       </div>
       <div className="setting-row"><label htmlFor="supply-recipient">{t.supplyRecipient}</label>
         {lockedRecipient ? <>
@@ -150,4 +149,18 @@ export function SupplyVerify({ id, revision, page, query, locale, unit, quantity
       {state.error && <p className="field-help" role="alert">{t[state.error]}</p>}
     </form>
   );
+}
+
+export function SupplySellerForm({ locale, request }: { locale: Locale; request?: string }) {
+  const t = messages[locale];
+  const [state, action, pending] = useActionState(saveSupplySeller, {});
+  return <form action={action} className="account-panel worker-form" aria-busy={pending}>
+    {request && <input type="hidden" name="request" value={request} />}
+    <div className="setting-row">
+      <label htmlFor="supply-seller-name">{t.paymentSeller}</label>
+      <input id="supply-seller-name" name="name" required maxLength={120} />
+    </div>
+    {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
+    <button className="button-primary" type="submit" disabled={pending}>{pending ? t.saving : t.save}</button>
+  </form>;
 }

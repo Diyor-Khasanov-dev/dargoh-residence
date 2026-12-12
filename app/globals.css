@@ -1346,3 +1346,18 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 .payment-search-results a { display: grid; gap: .1rem; padding: .45rem .65rem; overflow-wrap: anywhere; }
 .payment-search-results a:hover, .payment-search-results a:focus-visible { background: var(--surface-muted); }
 .payment-search-results span { color: var(--muted); font-size: .8rem; }
+
+.supply-receipt-counter {
+  display: block;
+  width: fit-content;
+  min-width: min(100%, 16rem);
+  margin-bottom: 1rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.supply-receipt-counter h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}

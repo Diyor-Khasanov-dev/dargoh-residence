@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { approvalId, approvals, type Approval } from "@/lib/approval-data";
 import { approvalReasonLimit, approvalsPath, type ApprovalTarget } from "@/lib/approvals";
-import { requireAccountant, financeEntries, financeEditable, treasuryActors } from "@/lib/finance-data";
-import { amountField, financePath, rateField, type Currency } from "@/lib/finance";
+import { requireAccountant, requireLedger, financeEntries, financeMutationFilter } from "@/lib/finance-data";
+import { amountField, financePath, gaznaPath, rateField, type Currency } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { requireWarehouseman, warehouseProducts } from "@/lib/warehouse-data";
 import { quantityField } from "@/lib/quantity";
@@ -31,8 +31,10 @@ export async function requestApproval(target: ApprovalTarget, reason: unknown): 
     !["edit", "delete"].includes(target.operation) || !isWarehouseId(target.id) ||
     !Number.isSafeInteger(target.revision) || target.revision < 0) return { error: "checkFields" };
 
-  const account = (target.scope === "finance" || target.scope === "debt" || target.scope === "futurePayment") ? await requireAccountant()
+  const account = target.scope === "finance" ? await requireLedger()
+    : (target.scope === "debt" || target.scope === "futurePayment") ? await requireAccountant()
     : target.scope === "supply" ? await requireSupplier() : await requireWarehouseman();
+  if (account.role === "director") return { error: "checkFields" };
   const comment = typeof reason === "string" ? reason.trim() : "";
   if (!comment || comment.length > approvalReasonLimit) return { error: "approvalReasonRequired" };
 
@@ -43,7 +45,7 @@ export async function requestApproval(target: ApprovalTarget, reason: unknown): 
     };
     let title: string | undefined;
     if (target.scope === "finance") {
-      const entry = await financeEntries().findOne({ _id: target.id, revision: target.revision, ...financeEditable, createdBy: { $nin: [...await treasuryActors()] } });
+      const entry = await financeEntries().findOne({ _id: target.id, revision: target.revision, ...await financeMutationFilter(account) });
       title = entry?.name;
       if (entry) {
         field("date", entry.date);
@@ -82,7 +84,8 @@ export async function requestApproval(target: ApprovalTarget, reason: unknown): 
       });
       title = payment ? `${payment.purpose} · ${payment.payee}` : undefined;
       if (payment) {
-        field("paymentDeadline", payment.dueDate);
+        field("paymentStartDate", payment.startDate ?? payment.dueDate);
+        field("paymentEndDate", payment.dueDate);
         field("paymentCategory", payment.category);
         field("amount", amount(payment.sourceAmount ?? payment.amount, payment.usdRate ? "USD" : "UZS"));
         field("paymentComment", payment.paymentComment);
@@ -121,6 +124,7 @@ export async function requestApproval(target: ApprovalTarget, reason: unknown): 
           field("date", movement.day);
           field(movement.kind, `${quantityField(movement.quantity, unit)} ${unit}`);
           field("registrationNumber", movement.transport?.registrationNumber);
+          field("requestNote", movement.note);
           field("destinationRecipient", movement.destination?.recipient);
           field("destinationBlock", movement.destination?.block);
           field("destinationFloor", movement.destination?.floor);
@@ -145,7 +149,10 @@ export async function requestApproval(target: ApprovalTarget, reason: unknown): 
   if (target.scope === "request") revalidatePath(requestsPath);
   else if (target.scope === "debt") revalidatePath(debtsPath);
   else if (target.scope === "futurePayment") revalidatePath(futurePaymentsPath);
-  else revalidatePath(target.scope === "finance" ? financePath : target.scope === "supply" ? supplyPath : warehousePath, "layout");
+  else if (target.scope === "finance") {
+    revalidatePath(financePath);
+    revalidatePath(gaznaPath);
+  } else revalidatePath(target.scope === "supply" ? supplyPath : warehousePath, "layout");
   return { submitted: true };
 }
 

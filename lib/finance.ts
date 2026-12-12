@@ -38,7 +38,9 @@ export function parseFinanceQuery(values: { page?: unknown; sort?: unknown; kind
 
 export const financePath = "/dashboard/finance";
 
-export function financeUrl(query?: FinanceQuery, entry?: string) {
+export const gaznaPath = "/dashboard/gazna";
+
+export function financeUrl(query?: FinanceQuery, entry?: string, path = financePath) {
   const params = new URLSearchParams();
   if (query && query.page !== 1) params.set("page", String(query.page));
   if (query && query.sort !== "newest") params.set("sort", query.sort);
@@ -48,7 +50,7 @@ export function financeUrl(query?: FinanceQuery, entry?: string) {
   if (query?.start) params.set("start", query.start);
   if (query?.end) params.set("end", query.end);
   if (entry) params.set("entry", entry);
-  return params.size ? `${financePath}?${params}` : financePath;
+  return params.size ? `${path}?${params}` : path;
 }
 
 export function financePeriodBounds(period: FinancePeriod, today: string) {

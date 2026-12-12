@@ -5,7 +5,7 @@ import { getSession } from "./session";
 import type { Filter } from "mongodb";
 import { approvals, type Approval } from "./approval-data";
 import { activeDebt, debts } from "./debt-data";
-import { financeEditable, financeEntries, treasuryActors } from "./finance-data";
+import { financeMutationFilter, financeEntries } from "./finance-data";
 import { editablePayments, futurePayments } from "./future-payment-data";
 import { activeRequest, unassignedRequest, warehouseRequests } from "./request-data";
 import { supplyExpenses } from "./supply-data";
@@ -36,16 +36,16 @@ export async function listGrantedPermissions(recipientId: string, skip: number, 
 export async function requirePermissionRecipient() {
   const session = await getSession();
   if (!session) redirect("/");
-  if (session.role === "director" || session.role === "treasurer") notFound();
+  if (session.role === "director") notFound();
   return session;
 }
 
-export async function permissionStillAvailable(entry: Approval) {
+export async function permissionStillAvailable(entry: Approval, actor: { _id: string; role: string }) {
   if (entry.status !== "approved") return false;
   const target = { _id: entry.id, revision: entry.revision };
   const projection = { projection: { _id: 1 } };
   switch (entry.scope) {
-    case "finance": return Boolean(await financeEntries().findOne({ ...target, ...financeEditable, createdBy: { $nin: [...await treasuryActors()] } }, projection));
+    case "finance": return Boolean(await financeEntries().findOne({ ...target, ...await financeMutationFilter(actor) }, projection));
     case "debt": return Boolean(await debts().findOne({ ...target, ...activeDebt, supplyId: { $exists: false } }, projection));
     case "futurePayment": return Boolean(await futurePayments().findOne({ ...target, ...editablePayments, owner: entry.actor }, projection));
     case "request": return Boolean(await warehouseRequests().findOne({ ...target, ...activeRequest, ...unassignedRequest }, projection));

@@ -4,10 +4,10 @@ import Form from "next/form";
 import Link from "next/link";
 import { useState } from "react";
 import { Dropdown } from "@/app/ui/dropdown";
-import { entryKinds, financeSorts, financeUrl, paymentMethods, type FinanceQuery } from "@/lib/finance";
+import { entryKinds, financeSorts, financeUrl, financePath, paymentMethods, type FinanceQuery } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 
-export function FinanceFilters({ locale, query, transferOnly = false }: { locale: Locale; query: FinanceQuery; transferOnly?: boolean }) {
+export function FinanceFilters({ locale, query, transferOnly = false, path = financePath }: { locale: Locale; query: FinanceQuery; transferOnly?: boolean; path?: string }) {
   const t = messages[locale];
   const [kind, setKind] = useState<string>(query.kind ?? "all");
   const [method, setMethod] = useState<string>(query.method ?? "all");
@@ -15,7 +15,7 @@ export function FinanceFilters({ locale, query, transferOnly = false }: { locale
   const [start, setStart] = useState(query.start ?? "");
 
   return (
-    <Form action={financeUrl()} className="worker-filters finance-filters">
+    <Form action={path} className="worker-filters finance-filters">
       <input type="hidden" name="period" value={query.period} />
       <Dropdown name="kind" label={t.entryKind} value={kind} onChange={setKind}
         options={[{ value: "all", label: t.allKinds }, ...entryKinds.map((value) => ({ value, label: t[value] }))]} />
@@ -35,7 +35,7 @@ export function FinanceFilters({ locale, query, transferOnly = false }: { locale
       <div className="worker-filter-actions finance-filter-actions">
         <button type="submit" className="button-primary">{t.apply}</button>
         {(query.kind || query.method || query.sort !== "newest" || query.start || query.end) &&
-          <Link className="button-link button-secondary" href={financeUrl({ page: 1, sort: "newest", period: query.period })}>{t.clearFilters}</Link>}
+          <Link className="button-link button-secondary" href={financeUrl({ page: 1, sort: "newest", period: query.period }, undefined, path)}>{t.clearFilters}</Link>}
       </div>
     </Form>
   );

@@ -19,7 +19,7 @@ import { requestsPath } from "@/lib/warehouse-requests";
 import { parseOperationAmount, toUzsMinorUnits } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { parseQuantity, stockQuantity, units, unitScale } from "@/lib/quantity";
-import { getRecipient, nextSupplyNumber, requireSupplier, requireSupplyAccess, supplyExpenses } from "@/lib/supply-data";
+import { findSupplySeller, upsertSupplySeller, getRecipient, nextSupplyNumber, requireSupplier, requireSupplyAccess, supplyExpenses } from "@/lib/supply-data";
 import { supplyAmount, supplyPath, supplyTotal, supplyQuery, type SupplyExpense, type SupplyInvoice } from "@/lib/supply";
 import { deleteInvoice, prepareInvoice, uploadInvoice } from "@/lib/supply-invoices";
 import { appendStock, removeSupplyStock, stockTransaction } from "@/lib/stock-write";
@@ -110,6 +110,16 @@ async function postSupply(entry: SupplyExpense, actor: NonNullable<Awaited<Retur
   return { stockProductId: stock.productId, debtId: entry._id };
 }
 
+export async function saveSupplySeller(_previous: State, form: FormData): Promise<State> {
+  const actor = await requireSupplier();
+  const seller = productName(text(form, "name"));
+  if (!seller) return { error: "checkFields" };
+  const name = await upsertSupplySeller(actor._id, seller.name);
+  const request = text(form, "request");
+  refreshSupply();
+  completeMutation(tableUrl(supplyPath, { seller: name, ...(isWarehouseId(request) ? { operation: "new", request } : {}) }));
+}
+
 export async function saveSupply(_previous: State, form: FormData): Promise<State> {
   const actor = await requireSupplier();
   const _id = text(form, "id");
@@ -118,7 +128,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
   const requestId = text(form, "requestId");
   const date = text(form, "date");
   const product = text(form, "product").replace(/\s+/gu, " ");
-  const from = productName(text(form, "from"))?.name ?? "";
+  const submittedSeller = text(form, "from");
   const recipientId = text(form, "recipient");
   const unit = units.find((value) => value === form.get("unit"));
   const quantity = unit ? parseQuantity(text(form, "quantity"), unit) : null;
@@ -129,7 +139,7 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
   const factor = text(form, "factor").replace(",", ".");
   const conversionUnit = units.find(value => value === form.get("conversionUnit"));
   if (!isWarehouseId(_id) || (requestId && (editing || !isWarehouseId(requestId))) || (editing && revision === null) || !isWarehouseId(recipientId) || !isEmploymentDate(date) ||
-    !product || product.length > 120 || !from || from.length > 120 || !unit || quantity === null || !transport || note.length > 500 || Boolean(factor) !== Boolean(conversionUnit)) return { error: "checkFields" };
+    !product || product.length > 120 || !submittedSeller || submittedSeller.length > 120 || !unit || quantity === null || !transport || note.length > 500 || Boolean(factor) !== Boolean(conversionUnit)) return { error: "checkFields" };
 
   if (!transport.registrationNumber) return { error: "supplyRegistrationRequired" };
   if ("error" in price) return { error: price.error };
@@ -148,6 +158,9 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
   try {
     const records = supplyExpenses();
     const prior = await records.findOne({ _id });
+    const from = editing && prior?.supplierId === actor._id && prior.from === submittedSeller
+      ? prior.from : !editing ? await findSupplySeller(actor._id, submittedSeller) : undefined;
+    if (!from) return { error: editing ? "approvalStale" : "paymentSellerRequired" };
     const confirmed = editing && prior?.supplierId === actor._id && prior.verifiedAt ? prior : undefined;
     if (confirmed && confirmed.recipientId !== recipientId) return { error: "supplyRecipientLocked" };
     const recipientName = confirmed?.recipientName ?? (await getRecipient(recipientId))?.fullName;
@@ -368,10 +381,18 @@ export async function importSupply(_previous: OperationImportState, form: FormDa
   const entries: { line: number; invoiceName: string; fields: Pick<SupplyExpense,
     "date" | "product" | "from" | "recipientId" | "unit" | "quantity" | "price" | "totalAmount" |
     "currency" | "usdRate" | "transport" | "note" | "factor" | "conversionUnit"> }[] = [];
+  const seller = text(form, "seller");
+  const sellers = new Map<string, string | undefined>();
   for (const { row, line } of parsed.rows) {
     const date = text(row, "date");
     const product = productName(text(row, "product"))?.name;
-    const from = productName(text(row, "from"))?.name;
+    const suppliedName = productName(text(row, "from"))?.name;
+    if (seller && suppliedName && productName(seller)?.nameKey !== productName(suppliedName)?.nameKey) return { error: "excelRow", line };
+    const name = seller || suppliedName;
+    if (!name) return { error: "paymentSellerRequired", line };
+    if (!sellers.has(name)) sellers.set(name, await findSupplySeller(actor._id, name));
+    const from = sellers.get(name);
+    if (!from) return { error: "paymentSellerRequired", line };
     const unit = unitOf(text(row, "unit"));
     const quantity = unit ? parseQuantity(text(row, "quantity"), unit) : null;
     const price = parseOperationAmount(row);

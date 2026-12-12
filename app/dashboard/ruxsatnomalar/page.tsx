@@ -4,7 +4,7 @@ import { supplierPermissionsPath } from "@/lib/approvals";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { supplyExpenses, visibleSupply } from "@/lib/supply-data";
-import { financeUrl } from "@/lib/finance";
+import { financeUrl, gaznaPath } from "@/lib/finance";
 import { debtUrl } from "@/lib/debts";
 import { paymentUrl } from "@/lib/future-payments";
 import { requestsUrl } from "@/lib/warehouse-requests";
@@ -30,7 +30,7 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
   });
   const { entries, through } = await listGrantedPermissions(actor._id, (page - 1) * pageSize, pageSize + 1);
   const visible = entries.slice(0, pageSize);
-  const [availability, supplies] = await Promise.all([Promise.all(visible.map(permissionStillAvailable)), supplyExpenses().find(
+  const [availability, supplies] = await Promise.all([Promise.all(visible.map(entry => permissionStillAvailable(entry, actor))), supplyExpenses().find(
     { ...visibleSupply(actor), _id: { $in: visible.filter(entry => entry.scope === "supply").map(entry => entry.id) } },
     { projection: { revision: 1 } },
   ).toArray()]);
@@ -49,7 +49,7 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
         const revision = revisions.get(entry.id);
         const available = availability[index];
         const status = entry.status === "used" ? t.approvalUsed : available ? t.approvalApproved : t.permissionStale;
-        const target = entry.scope === "finance" ? financeUrl(undefined, entry.id)
+        const target = entry.scope === "finance" ? financeUrl(undefined, entry.id, actor.role === "treasurer" ? gaznaPath : undefined)
           : entry.scope === "debt" ? debtUrl(undefined, entry.id)
           : entry.scope === "futurePayment" ? paymentUrl(undefined, entry.id)
           : entry.scope === "request" ? requestsUrl(1, entry.id)
