@@ -153,6 +153,7 @@ function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number
     { $set: { sortAmount: financeUzsAmount(legacyUsdRate) } },
     { $set: { missingRate: { $eq: ["$sortAmount", null] } } },
     { $setWindowFields: {
+      partitionBy: { $eq: ["$method", "other"] },
       sortBy: { date: 1, createdAt: 1, _id: 1 },
       output: {
         cumulative: { $sum: { $cond: [{ $eq: ["$kind", "expense"] }, { $multiply: [-1, "$sortAmount"] }, "$sortAmount"] }, window },

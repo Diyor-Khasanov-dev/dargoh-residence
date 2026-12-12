@@ -1,6 +1,6 @@
 import { FilterPanel } from "@/app/ui/table-controls";
 import { randomUUID } from "node:crypto";
-import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, Plus, Upload, WalletCards } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, Download, Landmark, Plus, Upload, WalletCards } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ApprovalGate } from "../approvals/approval-gate";
@@ -9,7 +9,7 @@ import { creditorUrl, debtUrl } from "@/lib/debts";
 import { approvalStatus } from "@/lib/approval-data";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import { financeSummaryData, findFinance, financeEntries, financeMutationFilter, getLegacyUsdRate, listFinanceLedger, requireLedger } from "@/lib/finance-data";
-import { financePeriodBounds, financePeriods, financeUrl, financePath, bankPath, type FinanceQuery, parseFinanceQuery, paymentMethods, rateField, financeMoney, financeSummary } from "@/lib/finance";
+import { financePeriodBounds, financePeriods, financeUrl, financePath, bankPath, type FinanceQuery, parseFinanceQuery, kassaMethods, type PaymentMethod, rateField, financeMoney, financeSummary } from "@/lib/finance";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { employmentToday } from "@/lib/workers";
@@ -30,7 +30,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const t = messages[locale];
   if (!treasury && account.role === "treasurer") redirect(financeUrl(parseFinanceQuery(params), typeof params.entry === "string" ? params.entry : undefined, bankPath));
   const transferOnly = treasury;
-  const methods = transferOnly ? ["transfer"] as const : paymentMethods;
+  const methods = transferOnly ? ["transfer"] as const : kassaMethods;
   const query = parseFinanceQuery(transferOnly ? { ...params, method: "transfer" } : params);
   const today = employmentToday();
   const bounds = financePeriodBounds(query.period, today);
@@ -66,8 +66,10 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const periodLabel = !byDate && bounds && dateFormat.formatRange(new Date(bounds.start), new Date(new Date(bounds.end).valueOf() - 86_400_000));
   const money = financeMoney(numberLocale);
   const { totals, opening, filteredTotals } = summary;
-  const displaySummary = (key: "income" | "expense" | "balance", methods: readonly typeof paymentMethods[number][]) =>
+  const displaySummary = (key: "income" | "expense" | "balance", methods: readonly PaymentMethod[]) =>
     financeSummary(filteredTotals, key, methods);
+  const currentBalance = (methods: readonly PaymentMethod[]) => money(financeSummary(totals, "balance", methods, opening));
+  const otherHistory = !treasury && query.method === "other";
   const summaries = [
     { key: "income", icon: ArrowDownLeft },
     { key: "expense", icon: ArrowUpRight },
@@ -95,7 +97,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
       </header>
       <section className="finance-summary" aria-labelledby="finance-summary-heading">
         <div className="finance-summary-header">
-          <h2 id="finance-summary-heading">{byDate || query.period !== "all" ? t.financePeriodTotals : t.financeTotals} · UZS</h2>
+          <h2 id="finance-summary-heading">{byDate || query.period !== "all" ? t.financePeriodTotals : t.financeTotals}{!treasury && ` · ${t.financeCashAndBank}`} · UZS</h2>
           {periodLabel && <p className="field-help">{periodLabel}</p>}
         </div>
         <nav className="finance-periods" aria-label={t.financePeriod}>
@@ -121,18 +123,54 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           ))}
           <div className="finance-card" data-summary="kassa">
             <div className="finance-card-heading"><WalletCards size={19} aria-hidden="true" /><h3>{t.financeKassa}</h3></div>
-            <p className="finance-total">{money(financeSummary(totals, "balance", methods, opening))}</p>
-            <dl>{methods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{money(financeSummary(totals, "balance", [method], opening))}</dd></div>)}</dl>
+            <p className="finance-total">{currentBalance(methods)}</p>
+            <p className="field-help">{t.financeCurrentBalance}</p>
           </div>
         </div>
       </section>
+      {!treasury && <section className="finance-summary" aria-labelledby="finance-methods-heading">
+        <h2 id="finance-methods-heading">{t.financeByMethod}</h2>
+        <div className="finance-cards finance-method-cards">
+          {([{ method: "cash", icon: Banknote }, { method: "transfer", icon: Landmark }] as const).map(({ method, icon: Icon }) => (
+            <article key={method} className="finance-card" data-payment-balance={method}>
+              <div className="finance-card-heading"><Icon size={19} aria-hidden="true" /><h3>{t[method]}</h3></div>
+              <p className="finance-total">{currentBalance([method])}</p>
+              <p className="field-help finance-method-caption">{t.financeCurrentBalance}</p>
+              <dl>
+                <div><dt>{t.income}</dt><dd>{money(displaySummary("income", [method]))}</dd></div>
+                <div><dt>{t.expense}</dt><dd>{money(displaySummary("expense", [method]))}</dd></div>
+              </dl>
+            </article>
+          ))}
+          <article className="finance-card finance-method-kassa" data-payment-balance="kassa">
+            <div className="finance-card-heading"><WalletCards size={19} aria-hidden="true" /><h3>{t.financeKassa}</h3></div>
+            <p className="finance-total">{currentBalance(kassaMethods)}</p>
+            <p className="field-help finance-method-caption">{t.financeCurrentBalance}</p>
+            <dl>{kassaMethods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{currentBalance([method])}</dd></div>)}</dl>
+          </article>
+          <article className="finance-card finance-method-other" data-payment-balance="other">
+            <div className="finance-card-heading"><h3>{t.other}</h3></div>
+            <Link className="finance-total finance-other-link" href={`${url({ ...query, page: 1, kind: undefined, method: "other" })}#finance-entries-heading`}>
+              {money(displaySummary("balance", ["other"]))}
+              <span>{t.financeShowOther}<ChevronRight size={16} aria-hidden="true" /></span>
+            </Link>
+            <dl>
+              <div><dt>{t.income}</dt><dd>{money(displaySummary("income", ["other"]))}</dd></div>
+              <div><dt>{t.expense}</dt><dd>{money(displaySummary("expense", ["other"]))}</dd></div>
+            </dl>
+          </article>
+        </div>
+      </section>}
       <section aria-labelledby="finance-entries-heading">
         <FilterPanel label={t.filterEntries} activeLabel={(query.kind || query.method || query.start || query.end || query.sort !== "newest") ? t.filtersActive : undefined}>
           <FinanceFilters key={url({ ...query, page: 1, period: "all" })} query={query} locale={locale} transferOnly={transferOnly} path={path} />
         </FilterPanel>
         {query.start && query.end && query.start > query.end && <p className="form-error" role="alert">{t.invalidDateRange}</p>}
-        <h2 id="finance-entries-heading" className="finance-section-title">{t.operationHistory}</h2>
-        {entries.length > 0 && <p className="field-help finance-rate-note">{t.financeBalanceHelp}</p>}
+        <div className="finance-history-heading">
+          <h2 id="finance-entries-heading" className="finance-section-title">{otherHistory ? t.financeOtherHistory : t.operationHistory}</h2>
+          {otherHistory && <Link className="text-link" href={`${url({ ...query, page: 1, method: undefined })}#finance-entries-heading`}>{t.allMethods}</Link>}
+        </div>
+        {entries.length > 0 && <p className="field-help finance-rate-note">{treasury ? t.financeBalanceHelp : t.financeSeparateBalance}</p>}
         {entries.length ? (
           <div className="records-table-wrap" role="region" aria-label={t.entries} tabIndex={0}>
             <table className="records-table finance-table" role="table">

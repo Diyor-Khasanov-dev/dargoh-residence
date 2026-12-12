@@ -3,7 +3,7 @@ import { creditorUrl, debtUrl } from "@/lib/debts";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, ClipboardCheck, Clock3, Download, Plus, Truck, Upload, WalletCards, Warehouse } from "lucide-react";
 import Link from "next/link";
 import { financeTotals, getLegacyUsdRate, listFinance } from "@/lib/finance-data";
-import { financeMoney, financePath, financePeriodBounds, financeSummary, parseFinanceQuery, paymentMethods } from "@/lib/finance";
+import { financeMoney, financePath, financePeriodBounds, financeSummary, parseFinanceQuery, kassaMethods } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 import { supplyMoney, supplyPath, supplyAmount, supplyUrl } from "@/lib/supply";
 import { supplierOverview } from "@/lib/supply-data";
@@ -45,9 +45,9 @@ export async function AccountantOverview({ locale, name }: { locale: Locale; nam
           {metrics.map(({ key, icon: Icon }) => (
             <div className="overview-metric" key={key} data-metric={key}>
               <h3 className="overview-metric-label"><Icon size={19} aria-hidden="true" />{key === "balance" ? t.monthlyNet : t[key]}</h3>
-              <p className="overview-metric-amount">{money(financeSummary(totals, key, paymentMethods))}</p>
+              <p className="overview-metric-amount">{money(financeSummary(totals, key, kassaMethods))}</p>
               <dl className="overview-payment-breakdown">
-                {paymentMethods.map((method) => <div key={method} data-method={method}>
+                {kassaMethods.map((method) => <div key={method} data-method={method}>
                   <dt>{t[method]}</dt><dd>{money(financeSummary(totals, key, [method]))}</dd>
                 </div>)}
               </dl>

@@ -5,7 +5,8 @@ export type Currency = typeof currencies[number];
 export const rateScale = 10000;
 
 export const entryKinds = ["income", "expense"] as const;
-export const paymentMethods = ["cash", "transfer", "other"] as const;
+export const kassaMethods = ["cash", "transfer"] as const;
+export const paymentMethods = [...kassaMethods, "other"] as const;
 export const financePeriods = ["all", "daily", "weekly", "monthly"] as const;
 export type FinancePeriod = typeof financePeriods[number];
 
