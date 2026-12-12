@@ -97,14 +97,14 @@ export function warehouseRows<T extends ProductSummary>(products: T[], locale: s
 
 type ProductDetails = ProductSummary & {
   revision: number;
-  movements: Array<Pick<Movement, "id" | "kind" | "quantity" | "createdAt" | "opening" | "supplyId" | "destination" | "entered" | "transport">>;
+  movements: Array<Pick<Movement, "id" | "kind" | "quantity" | "createdAt" | "opening" | "note" | "supplyId" | "destination" | "entered" | "transport">>;
 };
 
 export function getProduct(id: string) {
   return warehouseProducts().findOne<ProductDetails>({ _id: id }, {
     projection: {
       name: 1, unit: 1, revision: 1, threshold: 1, quantity: 1, factoryId: 1,
-      "movements.id": 1, "movements.kind": 1, "movements.quantity": 1, "movements.createdAt": 1, "movements.opening": 1, "movements.supplyId": 1, "movements.destination": 1, "movements.entered": 1, "movements.transport": 1,
+      "movements.id": 1, "movements.kind": 1, "movements.quantity": 1, "movements.createdAt": 1, "movements.opening": 1, "movements.note": 1, "movements.supplyId": 1, "movements.destination": 1, "movements.entered": 1, "movements.transport": 1,
     },
   });
 }
@@ -149,7 +149,7 @@ export async function getSupplyStockUnits(entries: SupplyExpense[]) {
 
 export type WarehouseLedgerRow = Pick<Product, "name" | "unit" | "factoryId"> & {
   _id: string;
-  movement: Pick<Movement, "id" | "createdAt" | "kind" | "quantity" | "opening" | "destination" | "entered" | "transport">;
+  movement: Pick<Movement, "id" | "createdAt" | "kind" | "quantity" | "opening" | "note" | "destination" | "entered" | "transport">;
   balance: number;
 };
 
@@ -172,7 +172,7 @@ export function warehouseLedger(query: { factory?: string; kind?: MovementKind; 
     { $project: {
       name: 1, unit: 1, factoryId: 1, balance: 1,
       movement: { id: "$movements.id", createdAt: "$movements.createdAt", kind: "$movements.kind",
-        quantity: "$movements.quantity", opening: "$movements.opening", destination: "$movements.destination", entered: "$movements.entered", transport: "$movements.transport" },
+        quantity: "$movements.quantity", opening: "$movements.opening", note: "$movements.note", destination: "$movements.destination", entered: "$movements.entered", transport: "$movements.transport" },
     } },
   ], { allowDiskUse: true });
 }

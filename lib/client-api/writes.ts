@@ -5,18 +5,18 @@ import { importDebts } from "@/app/dashboard/debts/excel-action";
 import { deleteDebt, payCreditor, saveDebt } from "@/app/dashboard/debts/actions";
 import { deleteEntry, saveEntry } from "@/app/dashboard/finance/actions";
 import { importWorkbook } from "@/app/dashboard/finance/excel-action";
-import { manageFuturePayment, saveFuturePayment, savePaymentSeller } from "@/app/dashboard/future-payments/actions";
+import { manageFuturePayment, saveFuturePayment, savePaymentCategory } from "@/app/dashboard/future-payments/actions";
 import { markActivityRead } from "@/app/dashboard/notifications/actions";
 import { decideRequest, deleteRequest, saveRequest } from "@/app/dashboard/requests/actions";
 import { updateProfile } from "@/app/dashboard/settings/actions";
-import { deleteSupply, importSupply, saveSupply, verifySupply } from "@/app/dashboard/supply/actions";
+import { deleteSupply, importSupply, saveSupply, saveSupplySeller, verifySupply } from "@/app/dashboard/supply/actions";
 import { saveFactory } from "@/app/dashboard/warehouse/factory-actions";
 import { changeMovement, createMovement, deleteProduct, saveProduct, saveStockMinimum } from "@/app/dashboard/warehouse/actions";
 import { manageWorker, saveWorker } from "@/app/dashboard/workers/actions";
 import type { ApprovalTarget } from "../approvals";
 import { parsePaymentQuery } from "../future-payments";
 import { readFields, readJson } from "./body";
-import { accountants, ApiError, directors, financeRoles, ledgerCreators, requireRole, staff, suppliers, warehousemen, type ApiInput, type Endpoint } from "./contract";
+import { accountants, ApiError, directors, financeRoles, ledgerCreators, requireRole, signedInRoles, suppliers, warehousemen, type ApiInput, type Endpoint } from "./contract";
 
 type FormAction = (form: FormData) => Promise<unknown>;
 
@@ -33,8 +33,8 @@ const money = { amount: "150000.00", date: "2026-12-06", currency: "UZS", method
 
 async function submitApproval({ request, account }: ApiInput) {
   const data = await readJson(request);
-  const roleByScope = new Map<unknown, readonly ("accountant" | "supplier" | "warehouseman")[]>([
-    ["finance", accountants], ["debt", accountants], ["futurePayment", accountants], ["supply", suppliers],
+  const roleByScope = new Map<unknown, Exclude<Endpoint["roles"], "public">>([
+    ["finance", ledgerCreators], ["debt", accountants], ["futurePayment", accountants], ["supply", suppliers],
     ["movement", warehousemen], ["factory", warehousemen], ["product", warehousemen], ["request", warehousemen],
   ]);
   const roles = roleByScope.get(data.scope);
@@ -52,7 +52,7 @@ async function submitApproval({ request, account }: ApiInput) {
 export const writes: readonly Endpoint[] = [
   write("finance/save", ledgerCreators, "Create a ledger entry. Include revision to edit with approval. For USD include usdRate, the UZS price of one USD. With method other, paymentComment is optional.",
     JSON.stringify({ id, ...money, name: "Materials", kind: "expense", currency: "UZS", counterparty: "Supplier" }), f => saveEntry({}, f)),
-  write("finance/delete", accountants, "Delete a ledger entry with approval. Linked debt and scheduled expenses are managed through their original workflows.", reference, f => deleteEntry({}, f)),
+  write("finance/delete", ledgerCreators, "Delete a ledger entry with approval. Linked debt and scheduled expenses are managed through their original workflows.", reference, f => deleteEntry({}, f)),
   write("finance/import", accountants, "Import an Excel workbook atomically. Duplicate workbooks are rejected. Limit 512 KiB and 1,000 rows.",
     "multipart/form-data: workbook=@finance.xlsx", f => importWorkbook({}, f), "workbook"),
   write("debts/import", accountants, "Import debt records atomically using the localized debt workbook template. Up to 1,000 rows and 512 KiB.",
@@ -61,16 +61,16 @@ export const writes: readonly Endpoint[] = [
   write("debts/pay", accountants, "Post a creditor-level payment as a finance expense. Send creditor instead of a debt id. Use a new paymentId for each payment and reuse it on retry. Excess remains visible as overpayment. Supports currency, usdRate and paymentComment for method other.",
     JSON.stringify({ creditor: "Supplier", paymentId: "22222222-2222-4222-8222-222222222222", ...money }), f => payCreditor({}, f)),
   write("debts/delete", accountants, "Archive a debt with approval. Posted payments remain in Finance.", reference, f => deleteDebt({}, f)),
-  write("future-payments/sellers/save", financeRoles, "Create a planned-payment seller.", JSON.stringify({ name: "Landlord" }), f => savePaymentSeller({}, f)),
-  write("future-payments/save", financeRoles, "Schedule a payment in UZS or USD. Use usdRate with USD and paymentComment with method other. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
-    JSON.stringify({ id, purpose: "Rent", payee: "Landlord", category: "Rent", dueDate: "2026-12-10", amount: money.amount, method: "transfer" }), f => saveFuturePayment(paymentQuery, {}, f)),
+  write("future-payments/categories/save", financeRoles, "Create a planned-payment category.", JSON.stringify({ name: "Rent" }), f => savePaymentCategory({}, f)),
+  write("future-payments/save", financeRoles, "Schedule a payment in UZS or USD under an existing category. Send startDate and dueDate for its date range. Use usdRate with USD and paymentComment with method other. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
+    JSON.stringify({ id, purpose: "Rent", payee: "Landlord", category: "Rent", startDate: "2026-12-01", dueDate: "2026-12-10", amount: money.amount, method: "transfer" }), f => saveFuturePayment(paymentQuery, {}, f)),
   write("future-payments/register", financeRoles, "Register an owned payment and atomically post the expense. Pass amount, currency and usdRate for the actual payment, and optional paymentComment with method other.",
     JSON.stringify({ id, revision: 0, registeredDate: money.date, method: "transfer" }), f => manageFuturePayment(paymentQuery, "register", {}, f)),
   write("future-payments/delete", accountants, "Delete an owned payment before it is posted to Finance. Requires director approval.", reference, f => manageFuturePayment(paymentQuery, "delete", {}, f)),
   write("warehouse/factories/create", warehousemen, "Create a named seller (the warehouse factory record).", JSON.stringify({ id, name: "Cement Factory" }), f => saveFactory("create", {}, f)),
   write("warehouse/factories/rename", warehousemen, "Rename a seller with director approval.", JSON.stringify({ id, revision: 0, name: "New Factory Name" }), f => saveFactory("edit", {}, f)),
   write("warehouse/factories/delete", warehousemen, "Delete an empty seller inventory with director approval.", reference, f => saveFactory("delete", {}, f)),
-  write("warehouse/movements/create", warehousemen, "Receive or issue stock. Include factoryId to use the seller’s stock. Registration numbers are generated automatically. Optional vehicle fields are vehicleType and vehicleNumber. Issues require block, floor and recipient. Use conversionUnit and factor when entering a different unit from stock.",
+  write("warehouse/movements/create", warehousemen, "Receive or issue stock. Include factoryId to use the seller’s stock. Registration numbers are generated automatically. Optional fields are note, vehicleType and vehicleNumber. Issues require block, floor and recipient. Use conversionUnit and factor when entering a different unit from stock.",
     JSON.stringify({ movementId: id, factoryId: "22222222-2222-4222-8222-222222222222", name: "Cement", kind: "issue", unit: "kg", quantity: "25.5", vehicleType: "Truck", vehicleNumber: "01 A 123 BC", ...destination }), f => createMovement({}, f)),
   write("warehouse/movements/change", warehousemen, "Update or remove a movement with approval. Use the enclosing product id and revision. An update includes kind, unit, quantity and any required destination or conversion. Registration numbers are preserved. Omitted vehicle fields are retained; send an empty string to clear a field.",
     JSON.stringify({ id, revision: 2, movementId: "22222222-2222-4222-8222-222222222222", operation: "remove" }), f => changeMovement({}, f)),
@@ -84,7 +84,8 @@ export const writes: readonly Endpoint[] = [
   write("requests/delete", warehousemen, "Delete a warehouse request with approval.", reference, f => deleteRequest({}, f)),
   write("supply/import", suppliers, "Import up to 25 supply rows using the localized template. Assign one warehouseman and include a registration number on every row and attach any named invoice. The workbook and invoices together may be up to 4 MiB.",
     "multipart/form-data: workbook=@supply.xlsx, recipient=<worker-id>, invoices=@invoice-a.jpg, invoices=@invoice-b.png", f => importSupply({}, f), "supplyWorkbook"),
-  write("supply/save", suppliers, "Create a supplier purchase with amount as the UZS or USD total, and usdRate for USD. The assigned warehouseman must confirm before the seller receipt and debt are posted. Registration number is required. Vehicle details, note, conversion with factor, and a JPEG, PNG or WebP invoice up to 4 MiB are optional. Send the assigned warehouseman's id as recipient. Include requestId to fulfill an approved request with its exact product, unit and quantity. Editing with revision requires approval and may keep the existing invoice.",
+  write("supply/sellers/save", suppliers, "Create a seller for your supplies.", JSON.stringify({ name: "Cement Supplier" }), f => saveSupplySeller({}, f)),
+  write("supply/save", suppliers, "Create a purchase under your registered seller (from) with amount as the UZS or USD total, and usdRate for USD. The assigned warehouseman must confirm before the seller receipt and debt are posted. Registration number is required. Vehicle details, note, conversion with factor, and a JPEG, PNG or WebP invoice up to 4 MiB are optional. Send the assigned warehouseman's id as recipient. Include requestId to fulfill an approved request with its exact product, unit and quantity. Editing with revision requires approval and may keep the existing invoice.",
     `multipart/form-data: id=${id}, date=${money.date}, product=Cement, unit=kg, quantity=25, amount=62500, currency=UZS, registrationNumber=00027, vehicleType=Truck, vehicleNumber=01 A 123 BC, from=Merchant, recipient=<worker-id>, invoice=@invoice.jpg`, f => saveSupply({}, f), "invoice"),
   write("supply/delete", suppliers, "Delete an owned supply with approval. A linked receipt is reversed if stock allows.", reference, f => deleteSupply({}, f)),
   write("supply/verify", warehousemen, "Confirm an assigned supply. New purchases post one seller receipt and one creditor debt atomically. Include conversionUnit and factor when required for stock.", reference, f => verifySupply({}, f)),
@@ -99,7 +100,7 @@ export const writes: readonly Endpoint[] = [
       if (value !== "" && (typeof value !== "string" || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) throw new ApiError(400, "checkFields");
       return updateProfile(value === "" ? null : Number(value), {}, f);
     }),
-  { method: "POST", path: "approvals/request", roles: staff, description: "Request permission for your role's edit or delete. Include a reason explaining why and, for edits, what you intend to change. Scope is finance, debt, supply, request, product, movement, factory, or futurePayment. For movement include productId and use the product revision.",
+  { method: "POST", path: "approvals/request", roles: signedInRoles, description: "Request permission for your role's edit or delete. Include a reason explaining why and, for edits, what you intend to change. Scope is finance, debt, supply, request, product, movement, factory, or futurePayment. For movement include productId and use the product revision.",
     example: JSON.stringify({ scope: "finance", id, revision: 0, operation: "edit", reason: "Correct the invoice date" }), run: submitApproval },
   write("approvals/decide", directors, "Approve or reject a pending request. Use the opaque _id returned by the approvals list.",
     JSON.stringify({ id: "<approval-id>", decision: "approved" }), async f => {

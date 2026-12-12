@@ -35,7 +35,7 @@ function ledgerHeaders(locale: Locale, legacy = false) {
     ...(legacy ? [t.currency] : []), t.counterparty, t.paymentMethod, t.usdRate, t.paymentComment];
 }
 
-export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale, accountBalance?: { totals: FinanceTotals; opening: OpeningBalances; transferOnly?: boolean }) {
+export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale, accountBalance?: { totals: FinanceTotals; opening: OpeningBalances; transferOnly?: boolean; treasury?: boolean }) {
   const t = messages[locale];
   const methods = accountBalance?.transferOnly ? ["transfer"] as const : paymentMethods;
   const totals = new Map(["totalLabel", ...methods].map(key => [key, {
@@ -63,7 +63,7 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
         usdRate ? Number(rateField(usdRate)) : "", entry.paymentComment ?? ""];
     }
   }
-  return tableWorkbook(request, entries ? "dargoh-finance" : "dargoh-finance-template", t.finance, columns, rows(), {
+  return tableWorkbook(request, entries ? accountBalance?.treasury ? "dargoh-gazna" : "dargoh-finance" : "dargoh-finance-template", accountBalance?.treasury ? t.gazna : t.finance, columns, rows(), {
     footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale), `${t.financeKassa} (UZS)`], ...(["totalLabel", ...methods] as const).map(key => {
       const total = totals.get(key)!;
       const balance = total.missingIncome || total.missingExpense ? null : total.income - total.expense;

@@ -16,7 +16,7 @@ import { authCollections } from "@/lib/database";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { formatQuantity } from "@/lib/quantity";
-import { availableWarehousemen, findSupply, requireSupplyAccess, supplyExpenses, visibleSupply } from "@/lib/supply-data";
+import { availableWarehousemen, countPendingReceipts, findSupply, findSupplySeller, listSupplySellers, requireSupplyAccess, supplyExpenses, visibleSupply } from "@/lib/supply-data";
 import { canViewSupplyMoney, supplyOrders, supplyPath, supplyQuery, supplyStatuses } from "@/lib/supply";
 import { financeMoney } from "@/lib/finance";
 import { supplyReportRow } from "@/lib/supply-report";
@@ -26,7 +26,7 @@ import { supplySettlements } from "@/lib/supply-settlements";
 import { isWarehouseId, transportFields } from "@/lib/warehouse";
 import { requestsPath } from "@/lib/warehouse-requests";
 import { employmentToday } from "@/lib/workers";
-import { SupplyDelete, SupplyForm, SupplyVerify } from "./form";
+import { SupplyDelete, SupplyForm, SupplySellerForm, SupplyVerify } from "./form";
 import { InvoiceViewer } from "./invoice-viewer";
 
 const pageSize = 25;
@@ -49,15 +49,23 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const selectedId = managing ? selection?.slice(7) : selection;
   const page = tablePage(params.page);
   const context = supplyQuery(params);
-  const { q, order, status } = context;
-  const url = (page: number, selection?: string) => tableUrl(supplyPath, { ...context, page, operation: selection });
+  const { q, order, status, seller } = context;
+  const view = canEdit && !seller ? "all" : undefined;
+  const requestedPurchase = typeof params.request === "string" && isWarehouseId(params.request) ? params.request : undefined;
+  const directory = canEdit && !seller && (adding || selection === "seller-new" || (!selection && params.view !== "all" && !q && !order && !status));
+  if (directory) return <SupplySellerDirectory supplierId={actor._id} locale={locale} page={page} adding={selection === "seller-new"} request={requestedPurchase} />;
+  if (canEdit && seller && !await findSupplySeller(actor._id, seller)) redirect(supplyPath);
+  const url = (page: number, selection?: string) => tableUrl(supplyPath, { ...context, view, page, operation: selection });
   const filter = visibleSupply(actor);
   const records = supplyExpenses();
-  const [entries, selected, approvedRequests] = await Promise.all([
+  const [entries, selected, approvedRequests, pendingReceipts] = await Promise.all([
     findSupply(actor, context).skip((page - 1) * pageSize).limit(pageSize + 1).toArray(),
     selectedId && isWarehouseId(selectedId) ? records.findOne({ _id: selectedId, ...filter }) : null,
-    canEdit ? listApprovedOpenRequests(5) : [],
+    canEdit && seller ? listApprovedOpenRequests(5) : [],
+    canVerify ? countPendingReceipts(actor._id) : 0,
   ]);
+  if (canEdit && selected && !seller) redirect(tableUrl(supplyPath, { ...context, seller: selected.from, operation: selection }));
+  if (canEdit && selected && seller?.toLowerCase() !== selected.from.toLowerCase()) redirect(url(page));
   const closeUrl = url(page);
   const requestId = adding && typeof params.request === "string" ? params.request : undefined;
   const request = requestId && isWarehouseId(requestId) ? await findRequest(requestId, actor.role) : null;
@@ -118,16 +126,20 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   return (
     <section aria-labelledby="supply-heading">
       <header className="dashboard-heading workers-heading">
-        <div><h1 id="supply-heading" tabIndex={-1}>{t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
+        <div>{canEdit && <Link className="text-link" href={supplyPath}>{t.paymentSellers}</Link>}<h1 id="supply-heading" tabIndex={-1}>{canEdit && seller ? seller : t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
         <div className="finance-toolbar"><Link id="supply-totals" href={url(page, "totals")} scroll={false}
           className="button-link button-secondary">{t.supplyReportTotals}</Link>
         <ExcelLink href={tableUrl(`${supplyPath}/excel`, context)} label={t.excelExport} />
-        {canEdit && <Link id="supply-import" href={url(page, "import")} scroll={false} className="button-link button-secondary">{t.excelImport}</Link>}
-        {canEdit && <Link id="supply-new" href={url(page, "new")} scroll={false} className="button-link button-primary">
+        {canEdit && seller && <Link id="supply-import" href={url(page, "import")} scroll={false} className="button-link button-secondary">{t.excelImport}</Link>}
+        {canEdit && seller && <Link id="supply-new" href={url(page, "new")} scroll={false} className="button-link button-primary">
           <Plus size={17} aria-hidden="true" /> {t.supplyAdd}
         </Link>}
         </div>
       </header>
+      {canVerify && <Link className="finance-card supply-receipt-counter" href={tableUrl(supplyPath, { status: "unverified" })}>
+        <h2><Truck size={18} aria-hidden="true" /> {t.pendingSupplyReceipts}</h2>
+        <p className="finance-total">{pendingReceipts}</p>
+      </Link>}
       {approvedRequests.length > 0 && <section className="finance-card supply-request-queue" aria-labelledby="supply-requests-heading">
         <header>
           <h2 id="supply-requests-heading"><ClipboardCheck size={19} aria-hidden="true" />{t.approvedSupplyRequests}</h2>
@@ -145,6 +157,8 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
         </ul>
       </section>}
       <form action={supplyPath} className="supply-search" role="search" aria-label={t.supplySearch} key={q ?? ""}>
+        {seller && <input type="hidden" name="seller" value={seller} />}
+        {canEdit && !seller && <input type="hidden" name="view" value="all" />}
         {order && <input type="hidden" name="order" value={order} />}
         {status && <input type="hidden" name="status" value={status} />}
         <div className="worker-search">
@@ -152,14 +166,14 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
           <input type="search" name="q" maxLength={120} defaultValue={q} aria-label={t.supplySearch} placeholder={t.supplySearch} />
         </div>
         <button type="submit" className="button-secondary">{t.applyFilters}</button>
-        {(q || order || status) && <Link href={supplyPath} className="button-link button-secondary">{t.clearFilters}</Link>}
+        {(q || order || status) && <Link href={tableUrl(supplyPath, { seller, view: canEdit && !seller ? "all" : undefined })} className="button-link button-secondary">{t.clearFilters}</Link>}
       </form>
       <div className="supply-filters">
         <TableChoices label={t.sort} options={supplyOrders.map((value) => ({
-          label: t[value], href: tableUrl(supplyPath, { ...context, order: value }), active: (order ?? "newest") === value,
+          label: t[value], href: tableUrl(supplyPath, { ...context, view, order: value }), active: (order ?? "newest") === value,
         }))} />
         <TableChoices label={t.status} options={[undefined, ...supplyStatuses].map((value) => ({
-          label: value ? t[value] : t.allSuppliesStatus, href: tableUrl(supplyPath, { ...context, status: value }), active: status === value,
+          label: value ? t[value] : t.allSuppliesStatus, href: tableUrl(supplyPath, { ...context, view, status: value }), active: status === value,
         }))} />
       </div>
       {entries.length ? (
@@ -226,6 +240,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
           queryParam="operation" triggerId={showingTotals ? "supply-totals" : request ? `supply-procure-${request._id}` : `supply-${selected?._id ?? (importing ? "import" : "new")}`} fallbackTriggerId="supply-heading">
           {showingTotals && <SupplyTotals entries={findSupply(actor, context)} locale={locale} showMoney={showMoney} />}
           {importing && <ExcelImport locale={locale} template={`${supplyPath}/excel?template=1`} help="excelSupplyHelp" submit={importSupply}>
+            {seller && <input type="hidden" name="seller" value={seller} />}
             <SupplyExcelFields locale={locale} recipients={recipients} />
           </ExcelImport>}
           {selected && editTarget && deleteTarget ? <>
@@ -274,4 +289,52 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
       )}
     </section>
   );
+}
+
+async function SupplySellerDirectory({ supplierId, locale, page, adding, request }: {
+  supplierId: string; locale: Awaited<ReturnType<typeof getLocale>>; page: number; adding: boolean; request?: string;
+}) {
+  const t = messages[locale];
+  const [sellers, requests] = await Promise.all([
+    listSupplySellers(supplierId).skip((page - 1) * pageSize).limit(pageSize + 1).toArray(),
+    request ? [] : listApprovedOpenRequests(5),
+  ]);
+  const directory = (page: number, operation?: string) => tableUrl(supplyPath, { page, operation: operation ?? (request ? "new" : undefined), request });
+  return <section aria-labelledby="supply-heading">
+    <header className="dashboard-heading workers-heading">
+      <div><h1 id="supply-heading" tabIndex={-1}>{t.supply}</h1><p className="intro">{request ? t.supplyChooseSeller : t.paymentSellers}</p></div>
+      <div className="finance-toolbar">
+        <Link href={tableUrl(supplyPath, { view: "all" })} className="button-link button-secondary">{t.supplyAllRecords}</Link>
+        <Link href={directory(page, "seller-new")} id="supply-seller-new" scroll={false} className="button-link button-primary">
+          <Plus size={17} aria-hidden="true" />{t.paymentSellerAdd}
+        </Link>
+      </div>
+    </header>
+    {requests.length > 0 && <section className="finance-card supply-request-queue" aria-labelledby="supply-requests-heading">
+      <header><h2 id="supply-requests-heading"><ClipboardCheck size={19} aria-hidden="true" />{t.approvedSupplyRequests}</h2>
+        <Link className="text-link" href={requestsPath}>{t.requests}</Link></header>
+      <ul>{requests.map(item => <li key={item._id}>
+        <strong>{item.product}</strong>
+        <Link href={tableUrl(supplyPath, { operation: "new", request: item._id })} className="button-link button-secondary">{t.procureRequest}</Link>
+      </li>)}</ul>
+    </section>}
+    {sellers.length ? <div className="records-table-wrap" role="region" aria-label={t.paymentSellers} tabIndex={0}>
+      <table className="records-table">
+        <thead><tr><th scope="col">{t.paymentSeller}</th><th scope="col">{t.supplyReportRows}</th></tr></thead>
+        <tbody>{sellers.slice(0, pageSize).map(({ _id: seller, count }) => <tr key={seller}>
+          <th scope="row"><Link className="worker-name-link" href={tableUrl(supplyPath, { seller, ...(request ? { operation: "new", request } : {}) })}>{seller}</Link></th>
+          <td><span className="record-mobile-label">{t.supplyReportRows}</span>{count}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <div className="workers-empty"><p>{t.paymentSellerEmpty}</p></div>}
+    {(page > 1 || sellers.length > pageSize) && <nav className="records-pagination" aria-label={t.page}>
+      {page > 1 && <Link href={directory(page - 1)} className="button-link button-secondary">{t.previous}</Link>}
+      <span>{t.page} {page}</span>
+      {sellers.length > pageSize && <Link href={directory(page + 1)} className="button-link button-secondary">{t.next}</Link>}
+    </nav>}
+    {adding && <RouteDialog title={t.paymentSellerAdd} closeLabel={t.close} closeUrl={directory(page)}
+      queryParam="operation" triggerId="supply-seller-new" fallbackTriggerId="supply-heading">
+      <SupplySellerForm locale={locale} request={request} />
+    </RouteDialog>}
+  </section>;
 }

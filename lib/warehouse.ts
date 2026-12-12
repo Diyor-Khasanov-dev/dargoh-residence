@@ -58,6 +58,7 @@ export type Movement = {
   createdBy: string;
   supplyId?: string;
   opening?: true;
+  note?: string;
   destination?: StockDestination;
   transport?: MovementTransport;
   entered?: EnteredQuantity;

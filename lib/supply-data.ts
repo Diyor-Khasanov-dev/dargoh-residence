@@ -6,6 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { authCollections, getDatabase } from "./database";
 import { getSession } from "./session";
 import { canViewSupply, type SupplyExpense, type supplyQuery } from "./supply";
+import { productName } from "./warehouse";
 import { employmentToday, type Role } from "./workers";
 
 export function supplyExpenses() {
@@ -72,14 +73,59 @@ export async function supplierOverview(actor: { _id: string; role: "supplier" })
 }
 
 
-export function findSupply(actor: { _id: string; role: Role }, { order, status, q }: ReturnType<typeof supplyQuery>) {
+export function findSupply(actor: { _id: string; role: Role }, { order, status, q, seller }: ReturnType<typeof supplyQuery>) {
   const sort: Sort = order === "name" ? { product: 1, date: -1, _id: -1 }
     : order === "seller" ? { from: 1, date: -1, _id: -1 }
       : order === "oldest" ? { date: 1, number: 1, _id: 1 } : { date: -1, number: -1, _id: -1 };
   const search = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : undefined;
   return supplyExpenses().find({
     ...visibleSupply(actor),
+    ...(seller ? { from: exactSeller(seller) } : {}),
     ...(status === "verified" ? { verifiedAt: { $type: "date" } } : status === "unverified" ? { verifiedAt: { $not: { $type: "date" } } } : {}),
     ...(search ? { $or: [{ product: search }, { from: search }] } : {}),
   }).sort(sort);
+}
+
+function exactSeller(name: string) {
+  return new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i");
+}
+
+function supplySellers() {
+  return getDatabase().collection<{ _id: string; supplierId: string; name: string }>("supply_sellers");
+}
+
+function sellerKey(supplierId: string, name: string) {
+  return `${supplierId}:${productName(name)?.nameKey}`;
+}
+
+export async function findSupplySeller(supplierId: string, name: string) {
+  const stored = await supplySellers().findOne({ _id: sellerKey(supplierId, name), supplierId });
+  if (stored) return stored.name;
+  const legacy = await supplyExpenses().findOne({ supplierId, from: exactSeller(name), deletedAt: { $exists: false } }, { projection: { from: 1 }, sort: { _id: 1 } });
+  return legacy?.from;
+}
+
+export async function upsertSupplySeller(supplierId: string, name: string) {
+  const existing = await findSupplySeller(supplierId, name);
+  if (existing) return existing;
+  const seller = await supplySellers().findOneAndUpdate({ _id: sellerKey(supplierId, name), supplierId },
+    { $setOnInsert: { name } }, { upsert: true, returnDocument: "after" });
+  return seller?.name ?? name;
+}
+
+export function listSupplySellers(supplierId: string) {
+  return supplySellers().aggregate<{ _id: string; count: number }>([
+    { $match: { supplierId } },
+    { $project: { name: 1, count: { $literal: 0 } } },
+    { $unionWith: { coll: supplyExpenses().collectionName, pipeline: [
+      { $match: { supplierId, deletedAt: { $exists: false } } },
+      { $project: { name: "$from", count: { $literal: 1 } } },
+    ] } },
+    { $group: { _id: "$name", count: { $sum: "$count" } } },
+    { $sort: { _id: 1 } },
+  ], { collation: { locale: "en", strength: 2 } });
+}
+
+export function countPendingReceipts(recipientId: string) {
+  return supplyExpenses().countDocuments({ ...visibleSupply({ _id: recipientId, role: "warehouseman" }), verifiedAt: null });
 }

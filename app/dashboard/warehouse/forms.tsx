@@ -10,7 +10,7 @@ import { ConversionField, DestinationFields } from "./stock-fields";
 import { changeMovement, createMovement, createOpeningStock, deleteProduct, saveProduct, saveStockMinimum } from "./actions";
 
 type Details = Pick<Product, "_id" | "name" | "revision" | "unit">;
-type EditableMovement = Pick<Movement, "id" | "kind" | "quantity" | "opening" | "destination" | "entered" | "transport">;
+type EditableMovement = Pick<Movement, "id" | "kind" | "quantity" | "opening" | "note" | "destination" | "entered" | "transport">;
 
 function TargetFields({ id, revision, page }: { id: string; revision?: number; page?: number }) {
   return <>
@@ -172,6 +172,10 @@ export function MovementForm({ locale, id, closeUrl, product, movement, page, su
         <input id="movement-quantity" type="number" name="quantity" value={quantity}
           onChange={(event) => setQuantity(event.target.value)} min={unit === "pieces" ? 1 : 0.001} max={1000000} step={unit === "pieces" ? 1 : 0.001} required />
       </div>
+      {!movement?.opening && <div className="setting-row">
+        <label htmlFor="movement-note">{t.requestNote}</label>
+        <textarea id="movement-note" name="note" maxLength={500} defaultValue={movement?.note} rows={3} />
+      </div>}
       {chooseStockUnit && <div className="setting-row">
         <label htmlFor="initial-stock-unit">{t.stockUnit}</label>
         <Dropdown id="initial-stock-unit" value={initialStockUnit ?? unit} onChange={(value) => setInitialStockUnit(value as Unit)}

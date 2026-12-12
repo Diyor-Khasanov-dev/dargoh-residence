@@ -8,7 +8,7 @@ import { approvedMutation } from "@/lib/approval-data";
 import { approvalsPath } from "@/lib/approvals";
 import { recordActivity } from "@/lib/activity";
 import { databaseTransaction } from "@/lib/database";
-import { activePayments, editablePayments, futurePayments, findPaymentSeller, paymentSellers } from "@/lib/future-payment-data";
+import { activePayments, editablePayments, futurePayments, findPaymentCategory, paymentCategories } from "@/lib/future-payment-data";
 import { futurePaymentsPath, parsePaymentQuery, paymentUrl, type PaymentQuery } from "@/lib/future-payments";
 import { financePath, parseOperationAmount, parsePaymentComment, paymentMethods } from "@/lib/finance";
 import { financeEntries, requireAccountant, requireFinance } from "@/lib/finance-data";
@@ -39,20 +39,21 @@ export async function saveFuturePayment(query: PaymentQuery, _previous: State, f
   const rawRevision = text(form, "revision");
   const editing = form.has("revision");
   const purpose = text(form, "purpose");
-  const submittedPayee = text(form, "payee");
-  const category = text(form, "category");
+  const payee = text(form, "payee");
+  const submittedCategory = text(form, "category");
   const dueDate = text(form, "dueDate");
+  const startDate = form.has("startDate") ? text(form, "startDate") : dueDate;
   const method = paymentMethods.find((candidate) => candidate === form.get("method"));
   const amount = parseOperationAmount(form);
   const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
-  if (!isWarehouseId(id) || (editing && !/^\d{1,12}$/.test(rawRevision)) || !isEmploymentDate(dueDate) || !method ||
-      !purpose || purpose.length > 120 || !submittedPayee || submittedPayee.length > 120 || !category || category.length > 80) return { error: "checkFields" };
+  if (!isWarehouseId(id) || (editing && !/^\d{1,12}$/.test(rawRevision)) || !isEmploymentDate(startDate) || !isEmploymentDate(dueDate) || startDate > dueDate || !method ||
+      !purpose || purpose.length > 120 || !payee || payee.length > 120 || !submittedCategory || submittedCategory.length > 80) return { error: "checkFields" };
   if ("error" in amount) return { error: amount.error };
   if (paymentComment === null) return { error: "checkFields" };
 
-  const payee = await findPaymentSeller(submittedPayee);
-  if (!payee) return { error: "paymentSellerRequired" };
-  const fields = { purpose, payee, category, dueDate, method, paymentComment, amount: Decimal128.fromString(amount.uzs.toString()),
+  const category = await findPaymentCategory(submittedCategory);
+  if (!category || (query.category && query.category.toLowerCase() !== category.toLowerCase())) return { error: "paymentCategoryRequired" };
+  const fields = { purpose, payee, category, startDate, dueDate, method, paymentComment, amount: Decimal128.fromString(amount.uzs.toString()),
     sourceAmount: amount.usdRate ? Decimal128.fromString(amount.amount.toString()) : null, usdRate: amount.usdRate };
   const identity = { _id: id, owner: actor._id, ...activePayments };
   const now = new Date();
@@ -60,7 +61,7 @@ export async function saveFuturePayment(query: PaymentQuery, _previous: State, f
     if (editing) {
       const revision = Number(rawRevision);
       const error = await approvedMutation(actor._id, { scope: "futurePayment", id, revision, operation: "edit" }, async (session) => {
-        const update = await futurePayments().updateOne({ ...identity, ...editablePayments, revision, payee: submittedPayee }, {
+        const update = await futurePayments().updateOne({ ...identity, ...editablePayments, revision, category: submittedCategory }, {
           $set: { ...fields, updatedAt: now }, $inc: { revision: 1 },
         }, { session });
         if (!update.matchedCount) return "paymentChanged";
@@ -77,7 +78,7 @@ export async function saveFuturePayment(query: PaymentQuery, _previous: State, f
       return { error: "saveError" };
     }
   }
-  complete({ ...query, seller: payee }, id);
+  complete({ ...query, category }, id);
 }
 
 export async function manageFuturePayment(query: PaymentQuery, operation: "register" | "delete", _previous: State, form: FormData): Promise<State> {
@@ -141,13 +142,13 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
   complete(query, operation === "register" ? id : undefined);
 }
 
-export async function savePaymentSeller(_previous: State, form: FormData): Promise<State> {
+export async function savePaymentCategory(_previous: State, form: FormData): Promise<State> {
   await requireFinance();
   const name = text(form, "name");
-  if (!name || name.length > 120) return { error: "checkFields" };
-  const existing = await findPaymentSeller(name);
-  if (existing) complete({ ...parsePaymentQuery({}), seller: existing });
+  if (!name || name.length > 80) return { error: "checkFields" };
+  const existing = await findPaymentCategory(name);
+  if (existing) complete({ ...parsePaymentQuery({}), category: existing });
   const _id = name.normalize("NFKC").toLowerCase();
-  const seller = await paymentSellers().findOneAndUpdate({ _id }, { $setOnInsert: { name } }, { upsert: true, returnDocument: "after" });
-  complete({ ...parsePaymentQuery({}), seller: seller?.name ?? name });
+  const seller = await paymentCategories().findOneAndUpdate({ _id }, { $setOnInsert: { name } }, { upsert: true, returnDocument: "after" });
+  complete({ ...parsePaymentQuery({}), category: seller?.name ?? name });
 }

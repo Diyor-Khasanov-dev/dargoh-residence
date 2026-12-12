@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ObjectId, type FindCursor } from "mongodb";
+import { ObjectId, type AggregationCursor, type FindCursor } from "mongodb";
 import { GET as invoice } from "@/app/api/supply/[id]/invoice/route";
 import { GET as activityCount } from "@/app/api/activity-count/route";
 import { GET as approvalCount } from "@/app/api/approval-count/route";
@@ -19,10 +19,10 @@ import { activeDebt, creditorAccount, creditorPayments, findDebtPayments, debts,
 import { debtAmounts, parseDebtQuery } from "../debts";
 import { financeSummary, parseFinanceQuery, paymentMethods } from "../finance";
 import { financeSummaryData, findFinance, getLegacyUsdRate, listFinanceLedger } from "../finance-data";
-import { findPayments, paymentReminders } from "../future-payment-data";
+import { activePayments, findPayments, futurePayments, listPaymentCategories, paymentReminders } from "../future-payment-data";
 import { parsePaymentQuery, paymentStatus } from "../future-payments";
 import { findRequest, findRequests, pendingRequest, warehouseRequests } from "../request-data";
-import { availableWarehousemen, findSupply, supplierOverview, supplyExpenses, visibleSupply } from "../supply-data";
+import { availableWarehousemen, countPendingReceipts, findSupply, listSupplySellers, supplierOverview, supplyExpenses, visibleSupply } from "../supply-data";
 import { supplyReportAmounts } from "../supply-report";
 import { supplySettlements } from "../supply-settlements";
 import { canViewSupplyMoney, supplyQuery, supplyAmount, supplyMeasurements, type SupplyExpense } from "../supply";
@@ -44,7 +44,7 @@ function pageOf<T>(rows: T[], page: number) {
   return { page, pageSize, hasMore: rows.length > pageSize, items: rows.slice(0, pageSize) };
 }
 
-function cursorPage<T>(cursor: FindCursor<T>, page: number) {
+function cursorPage<T>(cursor: FindCursor<T> | AggregationCursor<T>, page: number) {
   return cursor.skip((page - 1) * pageSize).limit(pageSize + 1).toArray();
 }
 
@@ -139,14 +139,18 @@ export const reads: readonly Endpoint[] = [
       const page = pageNumber(query);
       return pageOf((await cursorPage(findDebts(parseDebtQuery(query)), page)).map(debtInfo), page);
     }, "?status=debtOverpaid&order=largest"),
+  read("future-payments/categories", financeRoles, "List payment categories and their unpaid totals.", async ({ query }) => {
+    const page = pageNumber(query);
+    const items = await cursorPage(listPaymentCategories(employmentToday()), page);
+    return pageOf(items.map(category => ({ name: category._id, total: category.total.toString(), overdue: category.overdue })), page);
+  }),
   read("future-payments", financeRoles, "Get payment plans and status. Filter by q, category, status, method, from, to, min, max or order. Pass id for one active payment.",
     async ({ query }) => {
       const today = employmentToday();
       const cursor = findPayments(parsePaymentQuery(query), today);
       const page = pageNumber(query);
       if (query.id) {
-        cursor.filter({ _id: recordId(query), deletedAt: { $exists: false } });
-        const payment = nonNull(await cursor.next());
+        const payment = nonNull(await futurePayments().findOne({ _id: recordId(query), ...activePayments }));
         return { ...payment, status: paymentStatus(payment, today) };
       }
       return pageOf((await cursorPage(cursor, page)).map(payment => ({ ...payment, status: paymentStatus(payment, today) })), page);
@@ -203,6 +207,13 @@ export const reads: readonly Endpoint[] = [
       const visible = items.map(item => supplyInfo(item, showMoney, item.debtId ? settlements.get(item.debtId) : undefined));
       return query.id ? visible[0] : pageOf(visible, page);
     }, "?status=unverified&order=newest"),
+  read("supply/sellers", suppliers, "List your sellers and their supply counts.", async ({ account, query }) => {
+    const page = pageNumber(query);
+    const items = await cursorPage(listSupplySellers(account._id), page);
+    return pageOf(items.map(seller => ({ name: seller._id, count: seller.count })), page);
+  }),
+  read("supply/pending-receipts", warehousemen, "Count your assigned supplies awaiting confirmation.",
+    async ({ account }) => ({ count: await countPendingReceipts(account._id) })),
   read("supply/summary", suppliers, "Get your pending and verified supply counts and five recent records.",
     ({ account }) => supplierOverview({ _id: account._id, role: "supplier" })),
   read("supply/recipients", suppliers, "List active warehousemen available for assignment.",
@@ -223,7 +234,7 @@ export const reads: readonly Endpoint[] = [
       const rows = await cursorPage(findWorkers(parseWorkerQuery(query)), page);
       return pageOf(rows.map(worker => ({ ...worker, status: workerStatus(worker), revision: worker.revision ?? 0 })), page);
     }, "?role=warehouseman&status=active"),
-  read("approvals", staff, "Directors see all requests; staff see their own. Filter by status (pending, approved, rejected, used) and page. Keep the opaque _id for decisions.",
+  read("approvals", signedInRoles, "Directors see all requests; staff see their own. Filter by status (pending, approved, rejected, used) and page. Keep the opaque _id for decisions.",
     async ({ account, query }) => {
       const page = pageNumber(query);
       const state = (["pending", "approved", "rejected", "used"] as const).find(status => status === query.status);

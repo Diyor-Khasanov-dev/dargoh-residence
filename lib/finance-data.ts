@@ -42,7 +42,13 @@ const sortOrders: Record<Exclude<FinanceSort, "largest" | "smallest">, Sort> = {
 };
 
 export const financeVisible = { deletedAt: { $exists: false } } as const;
-export const financeEditable = { ...financeVisible, debtId: { $exists: false }, creditorPayment: { $exists: false }, futurePaymentId: { $exists: false }, treasury: { $ne: true } } as const;
+const financeUnlinked = { ...financeVisible, debtId: { $exists: false }, creditorPayment: { $exists: false }, futurePaymentId: { $exists: false } } as const;
+
+export async function financeMutationFilter(actor: { _id: string; role: string }): Promise<Filter<FinanceRecord>> {
+  if (actor.role === "treasurer") return { ...financeUnlinked, method: "transfer", createdBy: actor._id };
+  if (actor.role === "accountant") return { ...financeUnlinked, treasury: { $ne: true }, createdBy: { $nin: [...await treasuryActors()] } };
+  return { _id: { $in: [] } };
+}
 
 export function financeEntries() {
   return getDatabase().collection<FinanceRecord>("finance_entries");
@@ -133,7 +139,7 @@ export async function listFinance(query: FinanceQuery, size: number, locale: str
   return (await financeCursor(query, locale, legacyUsdRate, size).toArray()).map((entry) => toEntry(entry, legacyUsdRate));
 }
 
-export type FinanceLedgerEntry = FinanceEntry & { balanceUzs: string | null; amountUzs: string | null };
+export type FinanceLedgerEntry = FinanceEntry & { editableByTreasurer?: true; balanceUzs: string | null; amountUzs: string | null };
 
 function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number | null, size?: number, transferOnly = false) {
   const byAmount = query.sort === "largest" || query.sort === "smallest";
@@ -159,18 +165,20 @@ function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number
   ], { allowDiskUse: true, ...(query.sort === "name" ? { collation: { locale, strength: 2 } } : {}) });
 }
 
-function ledgerEntry(entry: FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }, rate: number | null): FinanceLedgerEntry {
+function ledgerEntry(entry: FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }, rate: number | null, treasurerId?: string): FinanceLedgerEntry {
   const balance = entry.balanceUzs?.toString().replace(/\.0+$/, "");
-  return { ...toEntry(entry, rate), amountUzs: entry.sortAmount?.toString().replace(/\.0+$/, "") ?? null,
+  const editableByTreasurer = treasurerId && entry.createdBy === treasurerId && entry.method === "transfer" &&
+    !entry.debtId && !entry.futurePaymentId && !entry.creditorPayment;
+  return { ...toEntry(entry, rate), ...(editableByTreasurer ? { editableByTreasurer: true as const } : {}), amountUzs: entry.sortAmount?.toString().replace(/\.0+$/, "") ?? null,
     balanceUzs: balance ?? null };
 }
 
 
-export async function listFinanceLedger(query: FinanceQuery, size: number, locale: string, rate: number | null, transferOnly = false) {
+export async function listFinanceLedger(query: FinanceQuery, size: number, locale: string, rate: number | null, transferOnly = false, treasurerId?: string) {
   const [entries, treasurers] = await Promise.all([
     ledgerCursor(query, locale, rate, size, transferOnly).toArray(), treasuryActors(),
   ]);
-  return entries.map(entry => ledgerEntry(treasurers.has(entry.createdBy) ? { ...entry, treasury: true } : entry, rate));
+  return entries.map(entry => ledgerEntry(treasurers.has(entry.createdBy) ? { ...entry, treasury: true } : entry, rate, treasurerId));
 }
 
 export async function* exportFinance(query: FinanceQuery, locale: string, rate: number | null, transferOnly = false) {

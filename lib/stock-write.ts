@@ -74,7 +74,7 @@ export async function appendStock(name: { name: string; nameKey: string }, unit:
   if ("error" in normalized) return normalized;
   const stored = { ...movement, ...normalized };
   if (existing) {
-    if (existing.kind !== movement.kind || existing.quantity !== stored.quantity ||
+    if (existing.note !== movement.note || existing.kind !== movement.kind || existing.quantity !== stored.quantity ||
         existing.createdBy !== movement.createdBy || existing.supplyId !== movement.supplyId || existing.opening !== movement.opening ||
         existing.destination?.block !== stored.destination?.block || existing.destination?.floor !== stored.destination?.floor ||
         existing.destination?.recipient !== stored.destination?.recipient ||

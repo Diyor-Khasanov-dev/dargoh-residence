@@ -6,8 +6,8 @@ import { approvedMutation } from "@/lib/approval-data";
 import { Decimal128, MongoServerError } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { completeMutation } from "@/lib/mutation-result";
-import { financeEditable, financeVisible, financeEntries, requireAccountant, requireLedger, treasuryActors } from "@/lib/finance-data";
-import { currencies, entryKinds, financePath, financeUrl, parsePaymentComment, parseAmount, parseFinanceQuery, parseRate, paymentMethods } from "@/lib/finance";
+import { financeMutationFilter, financeVisible, financeEntries, requireLedger } from "@/lib/finance-data";
+import { currencies, entryKinds, financePath, financeUrl, gaznaPath, parsePaymentComment, parseAmount, parseFinanceQuery, parseRate, paymentMethods } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { isEmploymentDate } from "@/lib/workers";
 
@@ -18,24 +18,24 @@ function text(form: FormData, name: string) {
   return typeof value === "string" ? value : "";
 }
 
-function returnUrl(form: FormData) {
+function returnUrl(form: FormData, treasury: boolean) {
   return financeUrl(parseFinanceQuery({
     page: form.get("page"), sort: form.get("sort"), kind: form.get("filterKind"), method: form.get("filterMethod"),
     period: form.get("period"), start: form.get("start"), end: form.get("end"),
-  }));
+  }), undefined, treasury ? gaznaPath : financePath);
 }
 
 function target(form: FormData) {
   const id = text(form, "id");
   const revision = text(form, "revision");
   if (!/^[0-9a-f-]{36}$/.test(id) || !/^\d{1,12}$/.test(revision)) return null;
-  return { _id: id, revision: Number(revision), ...financeEditable };
+  return { _id: id, revision: Number(revision) };
 }
 
 export async function saveEntry(_previous: State, form: FormData): Promise<State> {
   const editing = form.has("revision");
   const session = await requireLedger();
-  if (session.role === "director" || (editing && session.role !== "accountant")) return { error: "checkFields" };
+  if (session.role === "director") return { error: "checkFields" };
   const id = text(form, "id");
   const existing = editing ? target(form) : null;
   if (!/^[0-9a-f-]{36}$/.test(id) || (editing && !existing)) return { error: "checkFields" };
@@ -59,18 +59,19 @@ export async function saveEntry(_previous: State, form: FormData): Promise<State
   const entries = financeEntries();
   const now = new Date();
   const amount = Decimal128.fromString(value.toString());
-  const changes = { name, amount, currency, counterparty, usdRate, date, kind, method, paymentComment, updatedAt: now, updatedBy: session._id };
+  const treasury = session.role === "treasurer";
+  const changes = { ...(treasury ? { treasury: true as const } : {}), name, amount, currency, counterparty, usdRate, date, kind, method, paymentComment, updatedAt: now, updatedBy: session._id };
   try {
     if (existing) {
       const error = await approvedMutation(session._id, { scope: "finance", id, revision: existing.revision, operation: "edit" }, async (dbSession) => {
-        const result = await entries.updateOne({ ...existing, createdBy: { $nin: [...await treasuryActors()] } }, { $set: changes, $unset: { usdtRate: "" }, $inc: { revision: 1 } }, { session: dbSession });
+        const result = await entries.updateOne({ ...existing, ...await financeMutationFilter(session) }, { $set: changes, $unset: { usdtRate: "" }, $inc: { revision: 1 } }, { session: dbSession });
         if (!result.matchedCount) return "financeChanged";
         await recordActivity(session, { area: "finance", change: "activityEdited", title: name }, dbSession);
       });
       if (error) return { error };
     } else {
       await databaseTransaction(async (dbSession) => {
-        await entries.insertOne({ _id: id, ...changes, ...(session.role === "treasurer" ? { treasury: true } : {}), revision: 0, createdAt: now, createdBy: session._id }, { session: dbSession });
+        await entries.insertOne({ _id: id, ...changes, revision: 0, createdAt: now, createdBy: session._id }, { session: dbSession });
         await recordActivity(session, { area: "finance", change: "activityCreated", title: name }, dbSession);
       });
     }
@@ -85,18 +86,20 @@ export async function saveEntry(_previous: State, form: FormData): Promise<State
   }
 
   revalidatePath(financePath);
-  completeMutation(returnUrl(form));
+  revalidatePath(gaznaPath);
+  completeMutation(returnUrl(form, session.role === "treasurer"));
 }
 
 export async function deleteEntry(_previous: State, form: FormData): Promise<State> {
-  const session = await requireAccountant();
+  const session = await requireLedger();
+  if (session.role === "director") return { error: "checkFields" };
   const existing = target(form);
   if (!existing) return { error: "checkFields" };
 
   try {
     const error = await approvedMutation(session._id,
       { scope: "finance", id: existing._id, revision: existing.revision, operation: "delete" }, async (dbSession) => {
-        const entry = await financeEntries().findOneAndUpdate({ ...existing, createdBy: { $nin: [...await treasuryActors()] } }, {
+        const entry = await financeEntries().findOneAndUpdate({ ...existing, ...await financeMutationFilter(session) }, {
           $set: { deletedAt: new Date(), deletedBy: session._id },
           $inc: { revision: 1 },
         }, { session: dbSession });
@@ -110,5 +113,6 @@ export async function deleteEntry(_previous: State, form: FormData): Promise<Sta
   }
 
   revalidatePath(financePath);
-  completeMutation(returnUrl(form));
+  revalidatePath(gaznaPath);
+  completeMutation(returnUrl(form, session.role === "treasurer"));
 }
