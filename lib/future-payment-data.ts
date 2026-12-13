@@ -38,6 +38,7 @@ export function futurePayments() {
 
 export function findPayments(query: PaymentQuery, today: string) {
   const conditions: Filter<FuturePayment>[] = [activePayments];
+  if (query.status === "paymentDueSoon") conditions.push(reminderFilter(today));
   if (query.status === "paymentRegistered") conditions.push({ registeredDate: { $exists: true } });
   if (query.status === "paymentPlanned" || query.status === "paymentOverdue") {
     conditions.push({ registeredDate: { $exists: false }, dueDate: query.status === "paymentPlanned" ? { $gte: today } : { $lt: today } });
@@ -84,13 +85,22 @@ export function countPaymentReminders(today: string) {
   return futurePayments().countDocuments(reminderFilter(today), { limit: 100 });
 }
 
-export async function plannedPaymentSummary(today: string, category?: string) {
-  const [summary] = await futurePayments().aggregate<{ total: Decimal128; overdue: number }>([
-    { $match: { ...activePayments, registeredDate: { $exists: false }, ...(category ? { category: categoryPattern(category) } : {}) } },
+export function countUrgentPayments(today: string, transferOnly = false) {
+  return futurePayments().countDocuments({
+    ...reminderFilter(today), dueDate: { $lte: paymentDeadlineIn(today, 3) },
+    ...(transferOnly ? { method: "transfer" } : {}),
+  });
+}
+
+export async function plannedPaymentSummary(today: string, category?: string, transferOnly = false) {
+  const [summary] = await futurePayments().aggregate<{ total: Decimal128; overdue: number; dueSoon: number }>([
+    { $match: { ...activePayments, registeredDate: { $exists: false }, ...(category ? { category: categoryPattern(category) } : {}), ...(transferOnly ? { method: "transfer" } : {}) } },
     { $group: { _id: null, total: { $sum: "$amount" },
-      overdue: { $sum: { $cond: [{ $lt: ["$dueDate", today] }, 1, 0] } } } },
+      overdue: { $sum: { $cond: [{ $lt: ["$dueDate", today] }, 1, 0] } },
+      dueSoon: { $sum: { $cond: [{ $and: [{ $gte: ["$dueDate", today] }, { $lte: ["$dueDate", paymentDeadlineIn(today, 3)] }] }, 1, 0] } },
+    } },
   ]).toArray();
-  return { total: BigInt(summary?.total.toString() ?? "0"), overdue: summary?.overdue ?? 0 };
+  return { total: BigInt(summary?.total.toString() ?? "0"), overdue: summary?.overdue ?? 0, dueSoon: summary?.dueSoon ?? 0 };
 }
 
 export async function plannedPaymentPurposes(category?: string) {

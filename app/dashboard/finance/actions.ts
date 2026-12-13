@@ -20,7 +20,7 @@ function text(form: FormData, name: string) {
 
 function returnUrl(form: FormData, treasury: boolean) {
   return financeUrl(parseFinanceQuery({
-    q: form.get("q"), balanceDate: form.get("balanceDate"), page: form.get("page"), sort: form.get("sort"), kind: form.get("filterKind"), method: form.get("filterMethod"),
+    q: form.get("q"), balanceDate: form.get("balanceDate"), balancePeriod: form.get("balancePeriod"), page: form.get("page"), sort: form.get("sort"), kind: form.get("filterKind"), method: form.get("filterMethod"),
     period: form.get("period"), start: form.get("start"), end: form.get("end"),
   }), undefined, treasury ? bankPath : financePath);
 }

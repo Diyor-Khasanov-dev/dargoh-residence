@@ -1439,3 +1439,34 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 .finance-search .worker-search { flex: 1 1 18rem; max-width: 34rem; min-width: 0; }
 .finance-search input { width: 100%; }
 .finance-search button { margin-top: 0; }
+
+.payroll-month-filter, .payroll-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+}
+.payroll-month-filter input { min-height: 2.75rem; }
+.payroll-workspace { display: grid; gap: .85rem; }
+.payroll-form select, .payroll-day select {
+  width: 100%;
+  min-height: 2.75rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: .35rem;
+}
+.payroll-workspace h2 { margin-bottom: .65rem; font-weight: 700; }
+.payroll-totals { display: grid; gap: .45rem; }
+.payroll-totals > div { display: flex; gap: .5rem; justify-content: space-between; flex-wrap: wrap; }
+.payroll-totals > div:last-child { font-weight: 700; }
+.payroll-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .4rem; }
+.payroll-day { min-width: 0; display: grid; gap: .3rem; padding: .35rem; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.payroll-day[data-attendance="worked"], .payroll-day[data-attendance="excused"] { background: var(--gold-soft); }
+.payroll-day span { font-size: .8rem; overflow-wrap: anywhere; }
+.payroll-attendance button { margin-top: .75rem; }
+@media (max-width: 44rem) {
+  .payroll-calendar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .payroll-calendar > :is(strong, span) { display: none; }
+}

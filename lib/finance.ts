@@ -17,7 +17,7 @@ export type FinanceSort = typeof financeSorts[number];
 
 export const financeSearchLimit = 120;
 
-export type FinanceQuery = { q?: string; balanceDate?: string; page: number; sort: FinanceSort; kind?: EntryKind; method?: PaymentMethod; period: FinancePeriod; start?: string; end?: string };
+export type FinanceQuery = { q?: string; balanceDate?: string; balancePeriod?: FinancePeriod; page: number; sort: FinanceSort; kind?: EntryKind; method?: PaymentMethod; period: FinancePeriod; start?: string; end?: string };
 
 export function canViewFinance(role: Role) {
   return role === "director" || role === "accountant";
@@ -27,8 +27,9 @@ export function canViewLedger(role: Role) {
   return canViewFinance(role) || role === "treasurer";
 }
 
-export function parseFinanceQuery(values: { balanceDate?: unknown; q?: unknown; page?: unknown; sort?: unknown; kind?: unknown; method?: unknown; period?: unknown; start?: unknown; end?: unknown }): FinanceQuery {
+export function parseFinanceQuery(values: { balancePeriod?: unknown; balanceDate?: unknown; q?: unknown; page?: unknown; sort?: unknown; kind?: unknown; method?: unknown; period?: unknown; start?: unknown; end?: unknown }): FinanceQuery {
   return {
+    balancePeriod: financePeriods.find(period => period !== "all" && values.balancePeriod === period),
     balanceDate: typeof values.balanceDate === "string" && isEmploymentDate(values.balanceDate) ? values.balanceDate : undefined,
     q: typeof values.q === "string" ? values.q.trim().slice(0, financeSearchLimit) || undefined : undefined,
     page: typeof values.page === "string" && /^\d{1,5}$/.test(values.page) ? Math.max(1, Number(values.page)) : 1,
@@ -47,6 +48,7 @@ export const bankPath = "/dashboard/bank";
 
 export function financeUrl(query?: FinanceQuery, entry?: string, path = financePath) {
   const params = new URLSearchParams();
+  if (query?.balancePeriod) params.set("balancePeriod", query.balancePeriod);
   if (query?.balanceDate) params.set("balanceDate", query.balanceDate);
   if (query?.q) params.set("q", query.q);
   if (query && query.page !== 1) params.set("page", String(query.page));
