@@ -78,7 +78,8 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
     { key: "expense", icon: ArrowUpRight },
     { key: "balance", icon: WalletCards },
   ] as const;
-  const hasUnratedEntries = Object.values(!treasury && filtered ? filteredTotals : totals).some(({ income, expense }) => income.missingRates || expense.missingRates);
+  const displayedTotals = !treasury && filtered ? [...Object.values(filteredTotals), ...kassaMethods.map(method => totals[method])] : Object.values(totals);
+  const hasUnratedEntries = displayedTotals.some(({ income, expense }) => income.missingRates || expense.missingRates);
 
   return (
     <section aria-labelledby="finance-heading">
@@ -143,9 +144,9 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           ))}
           <article className="finance-card finance-method-kassa" data-payment-balance="kassa">
             <div className="finance-card-heading"><WalletCards size={19} aria-hidden="true" /><h3>{t.financeKassa}</h3></div>
-            <p className="finance-total">{methodBalance(kassaMethods)}</p>
-            <p className="field-help finance-method-caption">{balanceLabel}</p>
-            <dl>{kassaMethods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{methodBalance([method])}</dd></div>)}</dl>
+            <p className="finance-total">{currentBalance(kassaMethods)}</p>
+            <p className="field-help finance-method-caption">{t.financeCurrentBalance}</p>
+            <dl>{kassaMethods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{currentBalance([method])}</dd></div>)}</dl>
           </article>
           <article className="finance-card finance-method-other" data-payment-balance="other">
             <div className="finance-card-heading"><h3>{t.other}</h3></div>
