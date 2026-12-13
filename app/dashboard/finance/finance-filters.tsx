@@ -26,7 +26,7 @@ export function FinanceDateFilter({ locale, query, today }: { locale: Locale; qu
   const t = messages[locale];
   return <Form action={financePath} aria-label={t.financeBalanceDate} className="finance-summary-date-filter" scroll={false}>
     {Array.from(new URLSearchParams(financeUrl(query).split("?")[1]), ([name, value]) =>
-      name !== "balanceDate" && <input key={name} type="hidden" name={name} value={value} />)}
+      name !== "balanceDate" && name !== "balancePeriod" && <input key={name} type="hidden" name={name} value={value} />)}
     <label className="field">{t.financeBalanceDate}
       <input type="date" name="balanceDate" defaultValue={query.balanceDate ?? ""} max={today} />
     </label>
@@ -50,6 +50,7 @@ export function FinanceFilters({ locale, query, transferOnly = false, path = fin
       {transferOnly ? <input type="hidden" name="period" value={query.period} /> :
         <Dropdown name="period" label={t.financePeriod} value={period} onChange={setPeriod}
           options={financePeriods.map(value => ({ value, label: t[value] }))} />}
+      {query.balancePeriod && <input type="hidden" name="balancePeriod" value={query.balancePeriod} />}
       {query.balanceDate && <input type="hidden" name="balanceDate" value={query.balanceDate} />}
       {query.q && <input type="hidden" name="q" value={query.q} />}
       <Dropdown name="kind" label={t.entryKind} value={kind} onChange={setKind}
@@ -62,7 +63,7 @@ export function FinanceFilters({ locale, query, transferOnly = false, path = fin
       <div className="worker-filter-actions finance-filter-actions">
         <button type="submit" className="button-primary">{t.apply}</button>
         {(query.kind || query.method || query.sort !== "newest" || query.period !== "all" || query.start || query.end) &&
-          <Link className="button-link button-secondary" href={financeUrl({ q: query.q, balanceDate: query.balanceDate, page: 1, sort: "newest", period: "all" }, undefined, path)}>{t.clearFilters}</Link>}
+          <Link className="button-link button-secondary" href={financeUrl({ q: query.q, balanceDate: query.balanceDate, balancePeriod: query.balancePeriod, page: 1, sort: "newest", period: "all" }, undefined, path)}>{t.clearFilters}</Link>}
       </div>
     </Form>
   );

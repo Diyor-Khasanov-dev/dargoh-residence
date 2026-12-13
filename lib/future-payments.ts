@@ -5,7 +5,7 @@ import { isEmploymentDate } from "./workers";
 export const bankFuturePaymentsPath = "/dashboard/bank/future-payments";
 export const futurePaymentsPath = "/dashboard/future-payments";
 export const futurePaymentOrders = ["deadlineAscending", "deadlineDescending", "startAscending", "startDescending", "largest"] as const;
-export const paymentStatuses = ["paymentPlanned", "paymentOverdue", "paymentRegistered"] as const;
+export const paymentStatuses = ["paymentPlanned", "paymentOverdue", "paymentDueSoon", "paymentRegistered"] as const;
 export type FuturePaymentStatus = typeof paymentStatuses[number];
 
 export function paymentAmountBound(value: string) {

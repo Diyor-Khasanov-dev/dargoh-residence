@@ -29,12 +29,14 @@ type FinanceRecord = {
   creditorPayment?: string;
   settlementUzs?: Decimal128;
   futurePaymentId?: string;
+  payrollKey?: string;
+  payrollKind?: "advance" | "salary";
   deletedAt?: Date;
   deletedBy?: string;
 };
 
-export type FinanceEntry = Pick<FinanceRecord, "_id" | "name" | "kind" | "method" | "paymentComment" | "date" | "revision" | "counterparty" | "debtId" | "creditorPayment" | "futurePaymentId" | "treasury"> & { amount: string; currency: Currency; usdRate: number | null };
-const projection = { name: 1, kind: 1, method: 1, paymentComment: 1, amount: 1, currency: 1, counterparty: 1, usdRate: 1, usdtRate: 1, date: 1, revision: 1, debtId: 1, creditorPayment: 1, futurePaymentId: 1, treasury: 1, createdBy: 1 } as const;
+export type FinanceEntry = Pick<FinanceRecord, "_id" | "name" | "kind" | "method" | "paymentComment" | "date" | "revision" | "counterparty" | "debtId" | "creditorPayment" | "futurePaymentId" | "payrollKey" | "treasury"> & { amount: string; currency: Currency; usdRate: number | null };
+const projection = { name: 1, kind: 1, method: 1, paymentComment: 1, amount: 1, currency: 1, counterparty: 1, usdRate: 1, usdtRate: 1, date: 1, revision: 1, debtId: 1, creditorPayment: 1, futurePaymentId: 1, payrollKey: 1, treasury: 1, createdBy: 1 } as const;
 const sortOrders: Record<Exclude<FinanceSort, "largest" | "smallest">, Sort> = {
   newest: { date: -1, _id: -1 },
   oldest: { date: 1, _id: 1 },
@@ -42,7 +44,7 @@ const sortOrders: Record<Exclude<FinanceSort, "largest" | "smallest">, Sort> = {
 };
 
 export const financeVisible = { deletedAt: { $exists: false } } as const;
-const financeUnlinked = { ...financeVisible, debtId: { $exists: false }, creditorPayment: { $exists: false }, futurePaymentId: { $exists: false } } as const;
+const financeUnlinked = { ...financeVisible, debtId: { $exists: false }, creditorPayment: { $exists: false }, futurePaymentId: { $exists: false }, payrollKey: { $exists: false } } as const;
 
 export async function financeMutationFilter(actor: { _id: string; role: string }): Promise<Filter<FinanceRecord>> {
   if (actor.role === "treasurer") return { ...financeUnlinked, method: "transfer", createdBy: actor._id };
@@ -68,10 +70,10 @@ export async function requireFinance() {
   return session;
 }
 
-function toEntry({ _id, name, kind, method, paymentComment, amount, currency, counterparty, usdRate, usdtRate, date, revision, debtId, creditorPayment, futurePaymentId, treasury }: FinanceRecord, legacyUsdRate: number | null): FinanceEntry {
+function toEntry({ _id, name, kind, method, paymentComment, amount, currency, counterparty, usdRate, usdtRate, date, revision, debtId, creditorPayment, futurePaymentId, payrollKey, treasury }: FinanceRecord, legacyUsdRate: number | null): FinanceEntry {
   const isLegacyUsdt = currency === "USDT";
   return {
-    _id, name, kind, method, paymentComment, counterparty, date, revision, debtId, creditorPayment, futurePaymentId, treasury,
+    _id, name, kind, method, paymentComment, counterparty, date, revision, debtId, creditorPayment, futurePaymentId, payrollKey, treasury,
     amount: isLegacyUsdt && usdtRate ? toUzsMinorUnits(BigInt(amount.toString()), usdtRate).toString() : amount.toString(),
     currency: currency === "USD" ? "USD" : "UZS",
     usdRate: currency === "USD" ? usdRate ?? legacyUsdRate : null,
@@ -171,7 +173,7 @@ function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number
 function ledgerEntry(entry: FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }, rate: number | null, treasurerId?: string): FinanceLedgerEntry {
   const balance = entry.balanceUzs?.toString().replace(/\.0+$/, "");
   const editableByTreasurer = treasurerId && entry.createdBy === treasurerId && entry.method === "transfer" &&
-    !entry.debtId && !entry.futurePaymentId && !entry.creditorPayment;
+    !entry.debtId && !entry.futurePaymentId && !entry.creditorPayment && !entry.payrollKey;
   return { ...toEntry(entry, rate), ...(editableByTreasurer ? { editableByTreasurer: true as const } : {}), amountUzs: entry.sortAmount?.toString().replace(/\.0+$/, "") ?? null,
     balanceUzs: balance ?? null };
 }

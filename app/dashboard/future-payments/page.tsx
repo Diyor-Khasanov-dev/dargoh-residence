@@ -90,6 +90,9 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
           <h2>{t.paymentOverdue}</h2>
           <p className="finance-total">{new Intl.NumberFormat(numericLocale).format(summary.overdue)}</p>
         </Link>
+        <Link className="finance-card" href={paymentUrl({ ...parsePaymentQuery({}), category: query.category, status: "paymentDueSoon" })}>
+          <h2>{t.paymentDueSoon}</h2><p className="finance-total">{summary.dueSoon}</p>
+        </Link>
       </div>
       <FilterPanel label={t.tableFilters} activeLabel={(query.q || query.purpose || query.status || query.method || query.from || query.to || query.min || query.max) ? t.filtersActive : undefined}>
         <PaymentFilters key={paymentUrl({ ...query, page: 1 })} locale={locale} query={query} purposes={purposes} overdue={summary.overdue} />
@@ -189,6 +192,9 @@ async function CategoryList({ locale, today, page, adding }: {
       <div className="finance-card"><h2>{t.paymentUnpaidTotal}</h2><p className="finance-total">{money(summary.total)}</p></div>
       <Link className="finance-card" href={paymentUrl({ ...query, status: "paymentOverdue" })}>
         <h2>{t.paymentOverdue}</h2><p className="finance-total">{summary.overdue}</p>
+      </Link>
+      <Link className="finance-card" href={paymentUrl({ ...query, status: "paymentDueSoon" })}>
+        <h2>{t.paymentDueSoon}</h2><p className="finance-total">{summary.dueSoon}</p>
       </Link>
     </div>
     {sellers.length ? <div className="records-table-wrap" role="region" aria-label={t.paymentCategories} tabIndex={0}>
