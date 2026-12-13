@@ -17,6 +17,7 @@ import { EntryDelete, EntryForm } from "./entry-form";
 import { ExcelImport } from "./excel-tools";
 import { OpeningBalanceForm } from "./opening-balance-form";
 import { FinanceDateFilter, FinanceFilters } from "./finance-filters";
+import { FinanceSearch } from "./finance-search";
 
 const pageSize = 25;
 
@@ -169,6 +170,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
         </div>}
       </section>
       <section aria-labelledby="finance-entries-heading">
+        {!treasury && <FinanceSearch key={url({ ...query, q: undefined, page: 1 })} query={query} locale={locale} />}
         <FilterPanel label={t.filterEntries} activeLabel={(query.kind || query.method || query.start || query.end || query.sort !== "newest") ? t.filtersActive : undefined}>
           <FinanceFilters key={url({ ...query, page: 1, period: "all" })} query={query} locale={locale} transferOnly={transferOnly} path={path} />
         </FilterPanel>

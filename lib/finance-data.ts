@@ -107,11 +107,13 @@ export async function requireAccountant() {
 }
 
 function financeFilter(query: FinanceQuery): Filter<FinanceRecord> {
+  const search = query.q ? new RegExp(query.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : undefined;
   const bounds = financeSummaryBounds(query, employmentToday());
   const date = bounds ? { ...(bounds.start ? { $gte: bounds.start } : {}), ...(bounds.end ? { $lt: bounds.end } : {}) } : undefined;
   return {
     ...financeVisible, ...(query.kind ? { kind: query.kind } : {}),
     ...(query.method ? { method: query.method } : {}), ...(date ? { date } : {}),
+    ...(search ? { $or: [{ name: search }, { counterparty: search }, { paymentComment: search }] } : {}),
   };
 }
 
