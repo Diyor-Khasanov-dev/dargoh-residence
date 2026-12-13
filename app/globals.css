@@ -1470,3 +1470,9 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
   .payroll-calendar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .payroll-calendar > :is(strong, span) { display: none; }
 }
+
+.outstanding-balance {
+  color: #a52222;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

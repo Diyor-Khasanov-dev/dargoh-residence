@@ -92,7 +92,7 @@ export function CreditorPaymentForm({ creditor, query, locale, closeUrl, payment
       </>}
       {!transferOnly && <div className="debt-payment-notice">
         <p className="field-help">{t.debtPaymentHelp}</p>
-        {preview && <p role="status">{t.debtOutstanding} {money(preview.outstanding)}
+        {preview && <p role="status">{t.debtOutstanding} <strong className="outstanding-balance">{money(preview.outstanding)}</strong>
           {preview.overpayment > BigInt(0) && <strong> · {t.debtExcess} {money(preview.overpayment)}</strong>}
         </p>}
       </div>}

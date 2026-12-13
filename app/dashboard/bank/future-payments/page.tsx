@@ -59,7 +59,7 @@ export default async function BankFuturePaymentsPage({ searchParams }: PageProps
         <th scope="row">{paid ? item.name : <Link className="text-link" href={url(page, item.id)}>{item.name}</Link>}</th>
         <td><span className="record-mobile-label">{t.paymentPayee}</span>{item.payee}</td>
         <td><span className="record-mobile-label">{t.date}</span>{item.date}</td>
-        <td><span className="record-mobile-label">{t.amount}</span>{item.value}</td>
+        <td><span className="record-mobile-label">{t.amount}</span>{paid ? item.value : <strong className="outstanding-balance">{item.value}</strong>}</td>
       </tr>)}</tbody>
     </table></div> : <p className="workers-empty">{t.emptyFinance}</p>}
     {(page > 1 || rows.length > size) && <nav className="records-pagination" aria-label={t.page}>

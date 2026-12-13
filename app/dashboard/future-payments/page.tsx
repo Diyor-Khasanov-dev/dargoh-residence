@@ -84,7 +84,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
       <div className="planned-payment-summary">
         <div className="finance-card">
           <h2>{t.paymentUnpaidTotal}</h2>
-          <p className="finance-total">{money(summary.total)}</p>
+          <p className="finance-total outstanding-balance">{money(summary.total)}</p>
         </div>
         <Link className="finance-card" href={paymentUrl({ ...parsePaymentQuery({}), category: query.category, status: "paymentOverdue" })}>
           <h2>{t.paymentOverdue}</h2>
@@ -113,7 +113,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
               </th>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentCategory}</span>{entry.category}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentPeriod}</span>{date(entry.startDate ?? entry.dueDate)} – {date(entry.dueDate)}</td>
-              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.amount}</span>{money(BigInt(entry.amount.toString()))}</td>
+              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.amount}</span>{status === "paymentRegistered" ? money(BigInt(entry.amount.toString())) : <strong className="outstanding-balance">{money(BigInt(entry.amount.toString()))}</strong>}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{entry.splitAmounts ? t.splitPayment : entry.method ? t[entry.method] : t.paymentMethodUnspecified}{entry.paymentComment && <small className="field-help finance-entry-rate">{entry.paymentComment}</small>}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span>
                 <span className="worker-status" data-status={status === "paymentOverdue" ? "blocked" : status === "paymentRegistered" ? "active" : "scheduled"}>{t[status]}</span>
@@ -141,7 +141,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
               ...(payment.sourceAmount ? [[t.currency, money(BigInt(payment.sourceAmount.toString()), "USD")]] : []),
               ...(payment.paymentComment ? [[t.paymentComment, payment.paymentComment]] : []),
               ...(payment.registeredDate ? [[t.paymentActualDate, date(payment.registeredDate)]] : [])]
-              .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+              .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{label === t.amount && !payment.registeredDate ? <strong className="outstanding-balance">{value}</strong> : value}</dd></div>)}
           </dl>
           {(canManage || canRegister) && <div className="account-actions">
             {canManage && <><Link href={paymentUrl(query, `edit-${payment._id}`)} replace scroll={false} className="button-link button-secondary">{t.paymentEdit}</Link>
@@ -189,7 +189,7 @@ async function CategoryList({ locale, today, page, adding }: {
       </div>
     </header>
     <div className="planned-payment-summary">
-      <div className="finance-card"><h2>{t.paymentUnpaidTotal}</h2><p className="finance-total">{money(summary.total)}</p></div>
+      <div className="finance-card"><h2>{t.paymentUnpaidTotal}</h2><p className="finance-total outstanding-balance">{money(summary.total)}</p></div>
       <Link className="finance-card" href={paymentUrl({ ...query, status: "paymentOverdue" })}>
         <h2>{t.paymentOverdue}</h2><p className="finance-total">{summary.overdue}</p>
       </Link>
@@ -205,7 +205,7 @@ async function CategoryList({ locale, today, page, adding }: {
           const status = seller.overdue ? "paymentOverdue" : total > BigInt(0) ? "paymentPlanned" : "paymentCategoryClear";
           return <tr key={seller._id}>
             <th scope="row"><Link className="worker-name-link" href={paymentUrl({ ...query, category: seller._id })}>{seller._id}</Link></th>
-            <td><span className="record-mobile-label">{t.paymentUnpaidTotal}</span>{money(total)}</td>
+            <td><span className="record-mobile-label">{t.paymentUnpaidTotal}</span><strong className="outstanding-balance">{money(total)}</strong></td>
             <td><span className="record-mobile-label">{t.status}</span><span className="worker-status" data-status={seller.overdue ? "blocked" : "active"}>{t[status]}</span></td>
           </tr>;
         })}</tbody>

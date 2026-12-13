@@ -4,8 +4,8 @@ import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 
-export function useBadgeCount(endpoint?: string, refreshEvent?: string) {
-  const [count, setCount] = useState(0);
+export function useBadgeCount(endpoint?: string, refreshEvent?: string, initialCount = 0) {
+  const [count, setCount] = useState(initialCount);
   const path = usePathname();
   useEffect(() => {
     if (!endpoint) return;
@@ -27,10 +27,12 @@ export function useBadgeCount(endpoint?: string, refreshEvent?: string) {
 
     void refresh();
     const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
     if (refreshEvent) window.addEventListener(refreshEvent, refresh);
     return () => {
       controller.abort();
       window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
       if (refreshEvent) window.removeEventListener(refreshEvent, refresh);
     };
   }, [endpoint, path, refreshEvent]);
@@ -38,9 +40,9 @@ export function useBadgeCount(endpoint?: string, refreshEvent?: string) {
   return count;
 }
 
-export function CountBadge({ id, label, count }: { id: string; label: string; count: number }) {
+export function CountBadge({ id, label, count, exact = false }: { id: string; label: string; count: number; exact?: boolean }) {
   return count > 0 ? <span className="approval-badge" id={id}>
-    <span className="sr-only">{label} </span>{count > 99 ? "99+" : count}
+    <span className="sr-only">{label} </span>{!exact && count > 99 ? "99+" : count}
   </span> : null;
 }
 

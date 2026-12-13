@@ -91,14 +91,14 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
       </header>
       {outstandingTotal !== null && <section className="finance-card creditor-balance" aria-labelledby="total-outstanding-heading">
         <h2 id="total-outstanding-heading">{t.totalOutstandingDebts}</h2>
-        <p className="finance-total">{money(outstandingTotal)}</p>
+        <p className="finance-total outstanding-balance">{money(outstandingTotal)}</p>
       </section>}
       {account && <section className="account-panel creditor-balance" aria-labelledby="creditor-balance-heading">
         <h2 id="creditor-balance-heading">{t.creditorBalance}</h2>
         <dl className="account-summary debt-details">
           {[[t.debtAmount, accountAmount], [t.debtPaid, accountPaid], [t.debtOutstanding, accountTotals.outstanding],
             ...(accountTotals.overpayment > BigInt(0) ? [[t.debtExcess, accountTotals.overpayment] as const] : []),
-          ].map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{money(BigInt(amount))}</dd></div>)}
+          ].map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{label === t.debtOutstanding ? <strong className="outstanding-balance">{money(BigInt(amount))}</strong> : money(BigInt(amount))}</dd></div>)}
         </dl>
       </section>}
       <form className="debt-search" action={debtsPath}>
@@ -138,7 +138,7 @@ export default async function DebtsPage({ searchParams }: PageProps<"/dashboard/
                 <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.date}</span>{date(entry.date)}</td>
                 <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtAmount}</span>{money(initial)}</td>
                 {!account && <><td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtPaid}</span>{money(paymentsTotal)}</td>
-                <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtOutstanding}</span>{money(outstanding)}
+                <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.debtOutstanding}</span><strong className="outstanding-balance">{money(outstanding)}</strong>
                   {overpayment > BigInt(0) && <small className="field-help finance-entry-rate">{t.debtExcess} {money(overpayment)}</small>}
                 </td>
                 <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span>
