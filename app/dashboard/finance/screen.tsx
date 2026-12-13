@@ -52,7 +52,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
     listFinanceLedger(query, pageSize, locale, legacyUsdRate, transferOnly, account.role === "treasurer" ? account._id : undefined),
     financeSummaryData(query, legacyUsdRate, transferOnly),
     selection && /^[0-9a-f-]{36}$/.test(selection) ? findFinance(selection, legacyUsdRate, transferOnly) : null,
-    snapshotDate ? financeTotals(financeSummaryBounds({ period: "all", end: snapshotDate }, today), legacyUsdRate) : null,
+    snapshotDate ? financeTotals(financeSummaryBounds({ period: "all", end: snapshotDate }, today), legacyUsdRate, false, { method: "other" }) : null,
     cardBounds ? financeTotals(cardBounds, legacyUsdRate) : null,
   ]);
   if (entry && (treasury
@@ -78,15 +78,16 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const { totals, opening, filteredTotals } = summary;
   const displaySummary = (key: "income" | "expense" | "balance", methods: readonly PaymentMethod[]) =>
     financeSummary(treasury ? filteredTotals : cardTotals ?? totals, key, methods);
-  const currentBalance = (methods: readonly PaymentMethod[]) => money(financeSummary(historicalTotals ?? totals, "balance", methods, opening));
-  const balanceLabel = snapshotDate ? t.financeBalanceDate : t.financeCurrentBalance;
+  const currentBalance = (methods: readonly PaymentMethod[]) => money(financeSummary(totals, "balance", methods, opening));
+  const cardBalance = (method: PaymentMethod) => cardTotals ? money(displaySummary("balance", [method])) : currentBalance([method]);
+  const balanceLabel = cardBounds ? t.financePeriodMovement : t.financeCurrentBalance;
   const otherHistory = !treasury && query.method === "other";
   const summaries = [
     { key: "income", icon: ArrowDownLeft },
     { key: "expense", icon: ArrowUpRight },
     { key: "balance", icon: WalletCards },
   ] as const;
-  const displayedTotals = [...Object.values(historicalTotals ?? totals), ...Object.values(cardTotals ?? {})];
+  const displayedTotals = [totals.cash, totals.transfer, (historicalTotals ?? totals).other, ...Object.values(cardTotals ?? {})];
   const hasUnratedEntries = displayedTotals.some(({ income, expense }) => income.missingRates || expense.missingRates);
 
   return (
@@ -109,7 +110,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
       </header>
       <section className="finance-summary" aria-labelledby="finance-summary-heading">
         <div className="finance-summary-header">
-          <h2 id="finance-summary-heading">{treasury && hasDateFilter ? t.financePeriodTotals : t.financeCurrentBalance}{!treasury && ` · ${t.financeByMethod}`} · UZS</h2>
+          <h2 id="finance-summary-heading">{(treasury ? hasDateFilter : cardBounds) ? t.financePeriodTotals : t.financeCurrentBalance}{!treasury && ` · ${t.financeByMethod}`} · UZS</h2>
           {treasury && periodLabel && <p className="field-help">{periodLabel}</p>}
         </div>
         {treasury && <nav className="finance-periods" aria-label={t.financePeriod}>
@@ -148,7 +149,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           {([{ method: "cash", icon: Banknote }, { method: "transfer", icon: Landmark }] as const).map(({ method, icon: Icon }) => (
             <article key={method} className="finance-card" data-payment-balance={method}>
               <div className="finance-card-heading"><Icon size={19} aria-hidden="true" /><h3>{t[method]}</h3></div>
-              <p className="finance-total">{currentBalance([method])}</p>
+              <p className="finance-total">{cardBalance(method)}</p>
               <p className="field-help finance-method-caption">{balanceLabel}</p>
               <dl>
                 <div><dt>{t.income}</dt><dd>{money(displaySummary("income", [method]))}</dd></div>
@@ -159,13 +160,13 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           <article className="finance-card finance-method-kassa" data-payment-balance="kassa">
             <div className="finance-card-heading"><WalletCards size={19} aria-hidden="true" /><h3>{t.financeKassa}</h3></div>
             <p className="finance-total">{currentBalance(kassaMethods)}</p>
-            <p className="field-help finance-method-caption">{balanceLabel}</p>
+            <p className="field-help finance-method-caption">{t.financeCurrentBalance}</p>
             <dl>{kassaMethods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{currentBalance([method])}</dd></div>)}</dl>
           </article>
           <article className="finance-card finance-method-other" data-payment-balance="other">
             <div className="finance-card-heading"><h3>{t.other}</h3></div>
             <Link className="finance-total finance-other-link" href={`${url({ ...query, page: 1, method: "other" })}#finance-entries-heading`}>
-              {currentBalance(["other"])}
+              {money(financeSummary(historicalTotals ?? totals, "balance", ["other"], opening))}
               <span>{t.financeShowOther}<ChevronRight size={16} aria-hidden="true" /></span>
             </Link>
             <dl>
