@@ -17,7 +17,7 @@ export type FinanceSort = typeof financeSorts[number];
 
 export const financeSearchLimit = 120;
 
-export type FinanceQuery = { q?: string; page: number; sort: FinanceSort; kind?: EntryKind; method?: PaymentMethod; period: FinancePeriod; start?: string; end?: string };
+export type FinanceQuery = { q?: string; balanceDate?: string; page: number; sort: FinanceSort; kind?: EntryKind; method?: PaymentMethod; period: FinancePeriod; start?: string; end?: string };
 
 export function canViewFinance(role: Role) {
   return role === "director" || role === "accountant";
@@ -27,8 +27,9 @@ export function canViewLedger(role: Role) {
   return canViewFinance(role) || role === "treasurer";
 }
 
-export function parseFinanceQuery(values: { q?: unknown; page?: unknown; sort?: unknown; kind?: unknown; method?: unknown; period?: unknown; start?: unknown; end?: unknown }): FinanceQuery {
+export function parseFinanceQuery(values: { balanceDate?: unknown; q?: unknown; page?: unknown; sort?: unknown; kind?: unknown; method?: unknown; period?: unknown; start?: unknown; end?: unknown }): FinanceQuery {
   return {
+    balanceDate: typeof values.balanceDate === "string" && isEmploymentDate(values.balanceDate) ? values.balanceDate : undefined,
     q: typeof values.q === "string" ? values.q.trim().slice(0, financeSearchLimit) || undefined : undefined,
     page: typeof values.page === "string" && /^\d{1,5}$/.test(values.page) ? Math.max(1, Number(values.page)) : 1,
     sort: financeSorts.find((value) => value === values.sort) ?? "newest",
@@ -46,6 +47,7 @@ export const bankPath = "/dashboard/bank";
 
 export function financeUrl(query?: FinanceQuery, entry?: string, path = financePath) {
   const params = new URLSearchParams();
+  if (query?.balanceDate) params.set("balanceDate", query.balanceDate);
   if (query?.q) params.set("q", query.q);
   if (query && query.page !== 1) params.set("page", String(query.page));
   if (query && query.sort !== "newest") params.set("sort", query.sort);
@@ -166,4 +168,14 @@ export function parseOperationAmount(form: FormData, amountName = "amount") {
 export function parsePaymentComment(method: PaymentMethod | undefined, raw: FormDataEntryValue | null) {
   if (method !== "other" || raw === null) return "";
   return typeof raw === "string" && raw.trim().length <= 240 ? raw.trim() : null;
+}
+
+export function parseSplitAmounts(form: FormData) {
+  const cash = form.get("cashAmount");
+  const transfer = form.get("transferAmount");
+  const cashAmount = typeof cash === "string" ? parseAmount(cash) : null;
+  const transferAmount = typeof transfer === "string" ? parseAmount(transfer) : null;
+  if (!cashAmount || !transferAmount) return null;
+
+  return { cash: cashAmount, transfer: transferAmount, total: cashAmount + transferAmount };
 }

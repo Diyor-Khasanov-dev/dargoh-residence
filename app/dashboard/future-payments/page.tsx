@@ -111,7 +111,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentCategory}</span>{entry.category}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentPeriod}</span>{date(entry.startDate ?? entry.dueDate)} – {date(entry.dueDate)}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.amount}</span>{money(BigInt(entry.amount.toString()))}</td>
-              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{entry.method ? t[entry.method] : t.paymentMethodUnspecified}{entry.paymentComment && <small className="field-help finance-entry-rate">{entry.paymentComment}</small>}</td>
+              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{entry.splitAmounts ? t.splitPayment : entry.method ? t[entry.method] : t.paymentMethodUnspecified}{entry.paymentComment && <small className="field-help finance-entry-rate">{entry.paymentComment}</small>}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span>
                 <span className="worker-status" data-status={status === "paymentOverdue" ? "blocked" : status === "paymentRegistered" ? "active" : "scheduled"}>{t[status]}</span>
               </td>
@@ -130,7 +130,11 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
         {payment && mode === "view" && <>
           <dl className="account-summary">
             {[[t.paymentPayee, payment.payee], [t.paymentCategory, payment.category], [t.paymentStartDate, date(payment.startDate ?? payment.dueDate)], [t.paymentEndDate, date(payment.dueDate)],
-              [t.amount, money(BigInt(payment.amount.toString()))], [t.paymentMethod, payment.method ? t[payment.method] : t.paymentMethodUnspecified], [t.status, t[paymentStatus(payment, today)]],
+              [t.amount, money(BigInt(payment.amount.toString()))], [t.paymentMethod, payment.splitAmounts ? t.splitPayment : payment.method ? t[payment.method] : t.paymentMethodUnspecified], [t.status, t[paymentStatus(payment, today)]],
+              ...(payment.splitAmounts ? [
+                [t.cash, money(BigInt(payment.splitAmounts.cash.toString()))],
+                [t.transfer, money(BigInt(payment.splitAmounts.transfer.toString()))],
+              ] : []),
               ...(payment.sourceAmount ? [[t.currency, money(BigInt(payment.sourceAmount.toString()), "USD")]] : []),
               ...(payment.paymentComment ? [[t.paymentComment, payment.paymentComment]] : []),
               ...(payment.registeredDate ? [[t.paymentActualDate, date(payment.registeredDate)]] : [])]

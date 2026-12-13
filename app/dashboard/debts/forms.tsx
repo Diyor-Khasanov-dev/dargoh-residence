@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
+import { SplitPaymentAmounts, SplitPaymentToggle } from "@/app/ui/split-payment-fields";
 import { debtAmounts, type DebtQuery } from "@/lib/debts";
 import { financeMoney } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
@@ -54,16 +55,17 @@ export function DebtForm({ id, query, locale, closeUrl, today, debt }: Shared & 
   );
 }
 
-export function CreditorPaymentForm({ creditor, query, locale, closeUrl, paymentId, today, original, paid }: Omit<Shared, "id"> & { creditor: string;
-  paymentId: string; today: string; original: string; paid: string;
+export function CreditorPaymentForm({ creditor, query, locale, closeUrl, paymentId, today, original, paid, transferOnly = false }: Omit<Shared, "id"> & { creditor: string;
+  paymentId: string; today: string; original?: string; paid?: string; transferOnly?: boolean;
 }) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(payCreditor, {});
   const [transactionId] = useState(paymentId);
   const [date, setDate] = useState(today);
   const [parsed, setParsed] = useState<bigint | null>(null);
-  const [method, setMethod] = useState<string>("");
-  const preview = parsed === null ? null : debtAmounts(BigInt(original), BigInt(paid) + parsed);
+  const [method, setMethod] = useState<string>(transferOnly ? "transfer" : "");
+  const [split, setSplit] = useState(false);
+  const preview = split || parsed === null || original === undefined || paid === undefined ? null : debtAmounts(BigInt(original), BigInt(paid) + parsed);
   const money = financeMoney(locale === "ru" ? "ru-RU" : "uz-Latn-UZ");
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -82,18 +84,22 @@ export function CreditorPaymentForm({ creditor, query, locale, closeUrl, payment
       <div className="setting-row"><label htmlFor="payment-date">{t.date}</label>
         <input id="payment-date" name="date" type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
       </div>
-      <MoneyFields id="debt-payment" locale={locale} label={t.debtPaymentAmount} onEquivalent={setParsed} />
-      <PaymentMethodFields id="payment-method" locale={locale} method={method} onChange={setMethod} />
-      <div className="debt-payment-notice">
+      {!transferOnly && <SplitPaymentToggle locale={locale} checked={split} onChange={setSplit} />}
+      {split ? <SplitPaymentAmounts locale={locale} /> : <>
+        <MoneyFields id="debt-payment" locale={locale} label={t.debtPaymentAmount} onEquivalent={setParsed} />
+        {transferOnly ? <input type="hidden" name="method" value="transfer" /> :
+          <PaymentMethodFields id="payment-method" locale={locale} method={method} onChange={setMethod} />}
+      </>}
+      {!transferOnly && <div className="debt-payment-notice">
         <p className="field-help">{t.debtPaymentHelp}</p>
         {preview && <p role="status">{t.debtOutstanding} {money(preview.outstanding)}
           {preview.overpayment > BigInt(0) && <strong> · {t.debtExcess} {money(preview.overpayment)}</strong>}
         </p>}
-      </div>
+      </div>}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
-        <button type="submit" className="button-primary" disabled={pending || !method}>{pending ? t.saving : t.payCreditor}</button>
+        <button type="submit" className="button-primary" disabled={pending || (!split && !method)}>{pending ? t.saving : t.payCreditor}</button>
       </div>
     </form>
   );

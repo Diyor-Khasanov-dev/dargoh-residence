@@ -19,10 +19,12 @@ export type FuturePayment = {
   registeredDate?: string;
   method?: PaymentMethod;
   postedToFinance?: true;
+  splitAmounts?: { cash: Decimal128; transfer: Decimal128 };
   owner: string;
   revision: number;
   createdAt: Date;
   updatedAt: Date;
+  updatedBy?: string;
   deletedAt?: Date;
 };
 
@@ -47,7 +49,8 @@ export function findPayments(query: PaymentQuery, today: string) {
     ...(min === null ? {} : { $gte: Decimal128.fromString(min.toString()) }),
     ...(max === null ? {} : { $lte: Decimal128.fromString(max.toString()) }),
   } });
-  if (query.method) conditions.push({ method: query.method });
+  if (query.method === "cash") conditions.push({ $or: [{ method: "cash" }, { "splitAmounts.cash": { $exists: true } }] });
+  else if (query.method) conditions.push({ method: query.method });
   if (query.seller) conditions.push({ payee: categoryPattern(query.seller) });
   if (query.purpose) conditions.push({ purpose: query.purpose });
   if (query.category) conditions.push({ category: categoryPattern(query.category) });

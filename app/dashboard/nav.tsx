@@ -11,11 +11,11 @@ import { approvalsPath, supplierPermissionReadEvent, supplierPermissionsPath } f
 import { signOut } from "./sign-out";
 
 import { messages, type Locale } from "@/lib/messages";
-import { futurePaymentsPath } from "@/lib/future-payments";
-import { debtsPath } from "@/lib/debts";
+import { bankFuturePaymentsPath, futurePaymentsPath } from "@/lib/future-payments";
+import { bankDebtsPath, debtsPath } from "@/lib/debts";
 import { canViewFinance, financePath, bankPath } from "@/lib/finance";
 import { requestsPath } from "@/lib/warehouse-requests";
-import { canViewWarehouse, warehousePath } from "@/lib/warehouse";
+import { canViewWarehouse, stockAlertPaths, warehousePath } from "@/lib/warehouse";
 import { supplyPath } from "@/lib/supply";
 import type { Role } from "@/lib/workers";
 
@@ -24,9 +24,13 @@ const notificationsPath = "/dashboard/notifications";
 const destinations = [
   { href: "/dashboard", label: "dashboard", icon: LayoutDashboard },
   { href: financePath, label: "finance", icon: WalletCards },
+  { href: bankDebtsPath, label: "debts", icon: HandCoins },
+  { href: bankFuturePaymentsPath, label: "futurePayments", icon: CalendarClock },
   { href: bankPath, label: "bank", icon: WalletCards },
   { href: debtsPath, label: "debts", icon: HandCoins },
   { href: futurePaymentsPath, label: "futurePayments", icon: CalendarClock },
+  { href: stockAlertPaths.lowStock, label: "lowStockProducts", icon: Warehouse },
+  { href: stockAlertPaths.outOfStock, label: "outOfStockProducts", icon: Warehouse },
   { href: warehousePath, label: "warehouse", icon: Warehouse },
   { href: supplyPath, label: "supply", icon: Truck },
   { href: supplierPermissionsPath, label: "supplierPermissions", icon: FileCheck2 },
@@ -54,9 +58,13 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
   const notificationCount = useBadgeCount(canViewFinance(role) ? "/api/activity-count" : undefined);
   const supplyRequestCount = useBadgeCount(role === "supplier" ? "/api/supply/request-count" : undefined);
   const unreadPermissions = useBadgeCount(role !== "director" ? "/api/supply/permission-count" : undefined, supplierPermissionReadEvent);
+  const lowStockCount = useBadgeCount(role === "warehouseman" ? "/api/warehouse-stock-count?status=lowStock" : undefined);
+  const outOfStockCount = useBadgeCount(role === "warehouseman" ? "/api/warehouse-stock-count?status=outOfStock" : undefined);
   const permissionCount = pathname === supplierPermissionsPath ? 0 : unreadPermissions;
-  const links = destinations.filter(({ label }) => {
-    if (role === "treasurer") return label === "bank" || label === "supplierPermissions";
+  const links = destinations.filter(({ href, label }) => {
+    if (role === "treasurer") return label === "bank" || label === "supplierPermissions" || href === bankDebtsPath || href === bankFuturePaymentsPath;
+    if (href === bankDebtsPath || href === bankFuturePaymentsPath) return false;
+    if (label === "lowStockProducts" || label === "outOfStockProducts") return role === "warehouseman";
     if (label === "bank") return canViewFinance(role);
     if (label === "supplierPermissions") return role !== "director";
     if (label === "dashboard") return role !== "director";
@@ -104,12 +112,16 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
               aria-current={currentDestination?.href === href ? "page" : undefined}
               aria-describedby={label === "approvals" ? badgeId : label === "notifications" && notificationCount > 0 ? unreadId
                 : label === "supply" && supplyRequestCount > 0 ? supplyRequestId
+                  : label === "lowStockProducts" && lowStockCount ? `${id}-low-stock`
+                  : label === "outOfStockProducts" && outOfStockCount ? `${id}-out-of-stock`
                   : label === "supplierPermissions" && permissionCount > 0 ? permissionId : undefined}>
               <span className="nav-icon">
                 <Icon aria-hidden="true" />
                 {label === "notifications" && <CountBadge id={unreadId} label={t.activityUnread} count={notificationCount} />}
                 {label === "supply" && <CountBadge id={supplyRequestId} label={t.approvedSupplyRequests} count={supplyRequestCount} />}
                 {label === "supplierPermissions" && <CountBadge id={permissionId} label={t.supplierPermissionsUnread} count={permissionCount} />}
+                {label === "lowStockProducts" && <CountBadge id={`${id}-low-stock`} label={t.lowStockProducts} count={lowStockCount} />}
+                {label === "outOfStockProducts" && <CountBadge id={`${id}-out-of-stock`} label={t.outOfStockProducts} count={outOfStockCount} />}
                 {label === "approvals" && <ApprovalBadge id={badgeId} label={t.approvalPending} />}
               </span>
               <span className="sidebar-label">{t[label]}</span>
