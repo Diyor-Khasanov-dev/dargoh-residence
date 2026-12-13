@@ -34,7 +34,7 @@ const money = { amount: "150000.00", date: "2026-12-06", currency: "UZS", method
 async function submitApproval({ request, account }: ApiInput) {
   const data = await readJson(request);
   const roleByScope = new Map<unknown, Exclude<Endpoint["roles"], "public">>([
-    ["finance", ledgerCreators], ["debt", accountants], ["futurePayment", accountants], ["supply", suppliers],
+    ["payrollWorker", accountants], ["finance", ledgerCreators], ["debt", accountants], ["futurePayment", accountants], ["supply", suppliers],
     ["movement", warehousemen], ["factory", warehousemen], ["product", warehousemen], ["request", warehousemen],
   ]);
   const roles = roleByScope.get(data.scope);
@@ -100,7 +100,7 @@ export const writes: readonly Endpoint[] = [
       if (value !== "" && (typeof value !== "string" || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) throw new ApiError(400, "checkFields");
       return updateProfile(value === "" ? null : Number(value), {}, f);
     }),
-  { method: "POST", path: "approvals/request", roles: signedInRoles, description: "Request permission for your role's edit or delete. Include a reason explaining why and, for edits, what you intend to change. Scope is finance, debt, supply, request, product, movement, factory, or futurePayment. For movement include productId and use the product revision.",
+  { method: "POST", path: "approvals/request", roles: signedInRoles, description: "Request permission for your role's edit or delete. Include a reason explaining why and, for edits, what you intend to change. Scope is finance, debt, supply, request, product, movement, factory, payrollWorker, or futurePayment. For movement include productId and use the product revision.",
     example: JSON.stringify({ scope: "finance", id, revision: 0, operation: "edit", reason: "Correct the invoice date" }), run: submitApproval },
   write("approvals/decide", directors, "Approve or reject a pending request. Use the opaque _id returned by the approvals list.",
     JSON.stringify({ id: "<approval-id>", decision: "approved" }), async f => {

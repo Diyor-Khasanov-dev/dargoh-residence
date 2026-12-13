@@ -10,7 +10,7 @@ import { financeEntries, requireLedger } from "@/lib/finance-data";
 import { messages, type MessageKey } from "@/lib/messages";
 import { completeMutation } from "@/lib/mutation-result";
 import { attendanceStates, payrollAmounts, payrollCalendar, payrollPath, payrollPaymentKinds, validPayrollMonth, type Attendance } from "@/lib/payroll";
-import { payrollKey, payrollLedger, payrollRecords } from "@/lib/payroll-data";
+import { activePayrollWorker, effectiveAttendance, payrollKey, payrollLedger, payrollRecords, payrollWorkers } from "@/lib/payroll-data";
 import { isWarehouseId } from "@/lib/warehouse";
 import { findWorker } from "@/lib/worker-data";
 import { employmentToday, isWorkerId } from "@/lib/workers";
@@ -30,7 +30,7 @@ function complete(worker: string, month: string): never {
 
 export async function savePayroll(operation: "settings" | "attendance", _state: State, form: FormData): Promise<State> {
   const actor = await requireLedger();
-  if (operation === "settings" && actor.role === "director") notFound();
+  if (actor.role === "director" || (operation === "attendance" && actor.role !== "accountant")) notFound();
   const workerId = value(form, "worker");
   const month = value(form, "month");
   const today = employmentToday();
@@ -49,25 +49,34 @@ export async function savePayroll(operation: "settings" | "attendance", _state: 
   let changes;
   if (operation === "settings") {
     const monthly = parseAmount(value(form, "monthly"));
-    const mode = value(form, "mode");
-    if (!monthly || (mode !== "automatic" && mode !== "manual")) return { error: "checkFields" };
-    changes = { monthly: monthly.toString(), mode } as const;
+    const rawDays = value(form, "workDays");
+    const workDays = Number(rawDays);
+    if (!monthly || !/^\d{1,2}$/.test(rawDays) || workDays < 1 || workDays > payrollCalendar(month, worker, {}).days) {
+      return { error: "checkFields" };
+    }
+    changes = { monthly: monthly.toString(), workDays };
   } else if (operation === "attendance") {
-    const director = actor.role === "director";
-    if (!director && existing?.mode !== "manual") return { error: "checkFields" };
+    const previous = effectiveAttendance(existing);
     const attendance: Attendance = {};
     for (const { day, eligible } of payrollCalendar(month, worker, {}).calendar) {
       if (!eligible || day > today) continue;
       const status = attendanceStates.find(status => status === value(form, day));
       if (status) attendance[day] = status;
+      else if (previous[day] === "excused" && value(form, day) === "excused") attendance[day] = "excused";
     }
-    changes = director ? { directorAttendance: attendance } : { manualAttendance: attendance };
+    changes = { attendance };
   } else return { error: "checkFields" };
   try {
-    const saved = await records.updateOne(target, {
-      $setOnInsert: { workerId, month }, $set: changes, $inc: { revision: 1 },
-    }, { upsert: !existing });
-    if (!saved.matchedCount && !saved.upsertedCount) return { error: "payrollChanged" };
+    const saved = await databaseTransaction(async session => {
+      const enrolled = await payrollWorkers().updateOne({ _id: workerId, ...activePayrollWorker, blocked: { $ne: true } },
+        { $inc: { activityVersion: 1 } }, { session });
+      if (!enrolled.matchedCount) return false;
+      const result = await records.updateOne(target, {
+        $setOnInsert: { workerId, month }, $set: changes, $inc: { revision: 1 },
+      }, { upsert: !existing, session });
+      return Boolean(result.matchedCount || result.upsertedCount);
+    });
+    if (!saved) return { error: "payrollChanged" };
   } catch (error) {
     if (error instanceof MongoServerError && error.code === 11000) return { error: "payrollChanged" };
     console.error("Payroll update failed", error instanceof Error ? error.name : "Unknown error");
@@ -97,23 +106,25 @@ export async function payPayroll(locale: "ru" | "uz", _state: State, form: FormD
     const result = await databaseTransaction(async session => {
       if (await financeEntries().findOne(paymentIdentity, { session, projection: { _id: 1 } })) return true;
       const payroll = await payrollRecords().findOne({ _id: key }, { session });
-      if (!payroll?.monthly || !payroll.mode) return false;
+      if (!payroll?.monthly) return false;
       const monthly = BigInt(payroll.monthly);
-      const attendance = (payroll.mode === "manual" ? payroll.manualAttendance : payroll.directorAttendance) ?? {};
-      const calendar = payrollCalendar(month, worker, attendance);
-      const { earned, lastDay, unmarked } = payrollAmounts(monthly, calendar);
+      const calendar = payrollCalendar(month, worker, effectiveAttendance(payroll));
+      const { earned, lastDay, unmarked } = payrollAmounts(monthly, calendar, payroll.workDays);
       if (!lastDay || (kind === "salary" && (unmarked || lastDay > today)) || (kind === "advance" && payroll.salaryPosted)) return false;
       const history = await payrollLedger(key, false, session).toArray();
       const paid = history.reduce((sum, item) => sum + BigInt(item.amount.toString()), BigInt(0));
       if (paid + amount > (kind === "advance" ? monthly : earned)) return false;
+      const enrolled = await payrollWorkers().findOneAndUpdate({ _id: workerId, ...activePayrollWorker, blocked: { $ne: true } },
+        { $inc: { activityVersion: 1 } }, { session });
+      if (!enrolled) return false;
       const updated = await payrollRecords().updateOne({ _id: key, revision: payroll.revision }, {
         $inc: { revision: 1 }, ...(kind === "salary" ? { $set: { salaryPosted: true as const } } : {}),
       }, { session });
       if (!updated.matchedCount) return false;
       const t = messages[locale] ?? messages.uz;
-      const name = `${kind === "advance" ? t.payrollAdvance : t.payrollSalary} · ${worker.fullName} · ${month}`;
+      const name = `${kind === "advance" ? t.payrollAdvance : t.payrollSalary} · ${enrolled.name} · ${month}`;
       const now = new Date();
-      await financeEntries().insertOne({ ...paymentIdentity, name, counterparty: worker.fullName,
+      await financeEntries().insertOne({ ...paymentIdentity, name, counterparty: enrolled.name,
         kind: "expense", currency: "UZS", date: today, revision: 0, createdAt: now, updatedAt: now, updatedBy: actor._id,
       }, { session });
       await recordActivity(actor, { area: "finance", change: "activityCreated", title: name }, session);
