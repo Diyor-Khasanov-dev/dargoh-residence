@@ -1429,8 +1429,6 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 }
 
 .finance-summary-date-actions button { margin-top: 0; }
-.finance-card .finance-kassa-period { margin-top: .65rem; }
-.finance-kassa-period > div:last-child { font-weight: 700; }
 
 @media (max-width: 44rem) {
   .finance-summary-date-filter > .finance-date-filters { flex-basis: 100%; }

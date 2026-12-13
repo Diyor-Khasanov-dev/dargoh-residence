@@ -9,9 +9,9 @@ import { approvalsPath } from "@/lib/approvals";
 import { recordActivity } from "@/lib/activity";
 import { databaseTransaction } from "@/lib/database";
 import { activePayments, editablePayments, futurePayments, findPaymentCategory, paymentCategories } from "@/lib/future-payment-data";
-import { futurePaymentsPath, parsePaymentQuery, paymentUrl, type PaymentQuery } from "@/lib/future-payments";
-import { financePath, parseOperationAmount, parsePaymentComment, paymentMethods } from "@/lib/finance";
-import { financeEntries, requireAccountant, requireFinance } from "@/lib/finance-data";
+import { bankFuturePaymentsPath, futurePaymentsPath, parsePaymentQuery, paymentUrl, type PaymentQuery } from "@/lib/future-payments";
+import { bankPath, financePath, kassaMethods, parseOperationAmount, parsePaymentComment, parseSplitAmounts, paymentMethods } from "@/lib/finance";
+import { financeEntries, requireAccountant, requireFinance, requireLedger } from "@/lib/finance-data";
 import type { MessageKey } from "@/lib/messages";
 import { isWarehouseId } from "@/lib/warehouse";
 import { employmentToday, isEmploymentDate } from "@/lib/workers";
@@ -82,27 +82,35 @@ export async function saveFuturePayment(query: PaymentQuery, _previous: State, f
 }
 
 export async function manageFuturePayment(query: PaymentQuery, operation: "register" | "delete", _previous: State, form: FormData): Promise<State> {
-  const actor = operation === "register" ? await requireFinance() : await requireAccountant();
+  const actor = operation === "register" ? await requireLedger() : await requireAccountant();
+  const treasury = actor.role === "treasurer";
   const id = text(form, "id");
   const revision = text(form, "revision");
   if (!isWarehouseId(id) || !/^\d{1,12}$/.test(revision) || !["register", "delete"].includes(operation)) return { error: "checkFields" };
 
   const registeredDate = text(form, "registeredDate");
-  const method = paymentMethods.find((candidate) => candidate === form.get("method"));
+  const split = operation === "register" && form.has("splitPayment");
+  const method = split ? "transfer" : paymentMethods.find((candidate) => candidate === form.get("method"));
+  if (treasury && (split || method !== "transfer")) return { error: "checkFields" };
+  const portions = split ? parseSplitAmounts(form) : null;
+  if (split && !portions) return { error: "invalidAmount" };
   if (operation === "register" && (!isEmploymentDate(registeredDate) || registeredDate > employmentToday() || !method)) {
     return { error: "checkFields" };
   }
-  const actual = operation === "register" && form.has("amount") ? parseOperationAmount(form) : null;
+  const actual = operation === "register" && !split && form.has("amount") ? parseOperationAmount(form) : null;
   if (actual && "error" in actual) return { error: actual.error };
   const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
   if (paymentComment === null) return { error: "checkFields" };
-  const actualFields = actual ? {
+  const actualFields = portions ? {
+    amount: Decimal128.fromString(portions.total.toString()), sourceAmount: null, usdRate: null,
+    splitAmounts: { cash: Decimal128.fromString(portions.cash.toString()), transfer: Decimal128.fromString(portions.transfer.toString()) },
+  } : actual ? {
     amount: Decimal128.fromString(actual.uzs.toString()),
     sourceAmount: actual.usdRate ? Decimal128.fromString(actual.amount.toString()) : null,
     usdRate: actual.usdRate,
   } : {};
   const now = new Date();
-  const identity = { _id: id, owner: operation === "register" && actor.role === "accountant" ? { $in: [actor._id, directorAccountId] } : actor._id, ...activePayments };
+  const identity = { _id: id, ...(treasury ? {} : { owner: operation === "register" && actor.role === "accountant" ? { $in: [actor._id, directorAccountId] } : actor._id }), ...activePayments };
   const target = { ...identity, ...editablePayments, revision: Number(revision) };
   try {
     if (operation === "delete") {
@@ -115,21 +123,25 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
       if (error) return { error };
     } else if (method) {
       const saved = await databaseTransaction(async (session) => {
-        const payment = await futurePayments().findOneAndUpdate({ ...target, registeredDate: { $exists: false } }, {
-          $set: { ...actualFields, registeredDate, method, paymentComment, postedToFinance: true, updatedAt: now }, $inc: { revision: 1 },
+        const payment = await futurePayments().findOneAndUpdate({ ...target, ...(treasury ? { method: "transfer" as const } : {}), registeredDate: { $exists: false } }, {
+          $set: { ...actualFields, registeredDate, method, paymentComment, postedToFinance: true, updatedBy: actor._id, updatedAt: now }, $inc: { revision: 1 },
         }, { session });
         if (!payment) {
           return Boolean(await futurePayments().findOne({
-            ...identity, ...actualFields, revision: Number(revision) + 1, registeredDate, method, paymentComment, postedToFinance: true,
+            ...identity, ...actualFields, ...(split ? {} : { splitAmounts: { $exists: false } }), revision: Number(revision) + 1, registeredDate, method, paymentComment, postedToFinance: true,
+            ...(treasury ? { updatedBy: actor._id } : {}),
           }, { session, projection: { _id: 1 } }));
         }
         const usdRate = actual ? actual.usdRate : payment.usdRate;
         const ledgerAmount = actual ? Decimal128.fromString(actual.amount.toString()) : payment.sourceAmount ?? payment.amount;
-        await financeEntries().insertOne({
-          _id: id, futurePaymentId: id, name: payment.purpose, counterparty: payment.payee, amount: ledgerAmount, usdRate, paymentComment,
-          currency: usdRate ? "USD" : "UZS", kind: "expense", method, date: registeredDate, revision: 0,
+        const legs = portions ? kassaMethods.map((method, index) => ({
+          _id: index ? `${id}:transfer` : id, method, amount: Decimal128.fromString(portions[method].toString()), usdRate: null,
+        })) : [{ _id: id, method, amount: ledgerAmount, usdRate }];
+        await financeEntries().insertMany(legs.map(leg => ({
+          ...leg, futurePaymentId: id, name: payment.purpose, counterparty: payment.payee, paymentComment,
+          currency: leg.usdRate ? "USD" as const : "UZS" as const, kind: "expense" as const, date: registeredDate, revision: 0,
           createdAt: now, updatedAt: now, createdBy: actor._id, updatedBy: actor._id,
-        }, { session });
+        })), { session });
         await recordActivity(actor, { area: "finance", change: "activityCreated", title: payment.purpose }, session);
         return true;
       });
@@ -138,6 +150,13 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
   } catch (error) {
     console.error("Future payment update failed", error instanceof Error ? error.name : "Unknown error");
     return { error: "saveError" };
+  }
+  revalidatePath(bankPath);
+  revalidatePath(bankFuturePaymentsPath);
+  if (treasury) {
+    revalidatePath(futurePaymentsPath);
+    revalidatePath(financePath);
+    completeMutation(bankFuturePaymentsPath);
   }
   complete(query, operation === "register" ? id : undefined);
 }

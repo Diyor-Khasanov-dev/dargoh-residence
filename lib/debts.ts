@@ -1,5 +1,6 @@
 import { tableOrder } from "./table-query";
 
+export const bankDebtsPath = "/dashboard/bank/debts";
 export const debtsPath = "/dashboard/debts";
 export const debtStatuses = ["debtUnpaid", "debtPartial", "debtSettled", "debtOverpaid"] as const;
 export type DebtStatus = typeof debtStatuses[number];

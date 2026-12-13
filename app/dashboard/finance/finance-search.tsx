@@ -18,7 +18,8 @@ export function FinanceSearch({ query, locale }: { query: FinanceQuery; locale: 
 
   return <Form action={financePath} role="search" aria-label={t.financeSearch} className="finance-search" replace scroll={false}
     onSubmit={() => clearTimeout(timer.current)}>
-    <input type="hidden" name="sort" value={query.sort} />
+    {query.balanceDate && <input type="hidden" name="balanceDate" value={query.balanceDate} />}
+      <input type="hidden" name="sort" value={query.sort} />
     <input type="hidden" name="period" value={query.period} />
     {query.kind && <input type="hidden" name="kind" value={query.kind} />}
     {query.method && <input type="hidden" name="method" value={query.method} />}

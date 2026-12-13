@@ -8,12 +8,12 @@ import { approvedMutation } from "@/lib/approval-data";
 import { approvalsPath } from "@/lib/approvals";
 import { databaseTransaction } from "@/lib/database";
 import { activeDebt, creditorCollation, debts } from "@/lib/debt-data";
-import { debtUrl, debtsPath, parseDebtQuery } from "@/lib/debts";
-import { financeEntries, financeVisible, requireAccountant } from "@/lib/finance-data";
-import { financePath, parseOperationAmount, parsePaymentComment, paymentMethods } from "@/lib/finance";
+import { bankDebtsPath, debtUrl, debtsPath, parseDebtQuery } from "@/lib/debts";
+import { financeEntries, financeVisible, requireAccountant, requireLedger } from "@/lib/finance-data";
+import { bankPath, financePath, kassaMethods, parseOperationAmount, parsePaymentComment, parseSplitAmounts, paymentMethods } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { isWarehouseId } from "@/lib/warehouse";
-import { isEmploymentDate } from "@/lib/workers";
+import { employmentToday, isEmploymentDate } from "@/lib/workers";
 
 type State = { error?: MessageKey };
 
@@ -79,19 +79,32 @@ export async function saveDebt(_previous: State, form: FormData): Promise<State>
 }
 
 export async function payCreditor(_previous: State, form: FormData): Promise<State> {
-  const actor = await requireAccountant();
+  const actor = await requireLedger();
+  if (actor.role !== "accountant" && actor.role !== "treasurer") return { error: "checkFields" };
+  const treasury = actor.role === "treasurer";
   const creditor = text(form, "creditor");
   const paymentId = text(form, "paymentId");
   const date = text(form, "date");
-  const amount = parseOperationAmount(form);
+  const split = form.has("splitPayment");
   const method = paymentMethods.find((value) => value === form.get("method"));
-  if (!creditor || creditor.length > 120 || !isWarehouseId(paymentId) || !isEmploymentDate(date) || !method) return { error: "checkFields" };
-  if ("error" in amount) return { error: amount.error };
+  if (!creditor || creditor.length > 120 || !isWarehouseId(paymentId) || !isEmploymentDate(date) ||
+      (treasury && (date > employmentToday() || split || method !== "transfer")) || (!split && !method)) return { error: "checkFields" };
+
+  const amount = split ? null : parseOperationAmount(form);
+  if (amount && "error" in amount) return { error: amount.error };
+  const portions = split ? parseSplitAmounts(form) : null;
+  if (split && !portions) return { error: "invalidAmount" };
   const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
   if (paymentComment === null) return { error: "checkFields" };
-  const payment = { _id: paymentId, createdBy: actor._id, date, method,
-    amount: Decimal128.fromString(amount.amount.toString()), settlementUzs: Decimal128.fromString(amount.uzs.toString()),
-    currency: amount.currency, usdRate: amount.usdRate, paymentComment };
+  const common = { createdBy: actor._id, date };
+  const payments = portions ? kassaMethods.map((method, index) => ({
+    ...common, _id: index ? `${paymentId}:transfer` : paymentId, method,
+    amount: Decimal128.fromString(portions[method].toString()), settlementUzs: Decimal128.fromString(portions[method].toString()),
+    currency: "UZS" as const, usdRate: null, paymentComment: "",
+  })) : amount && method ? [{
+    ...common, _id: paymentId, method, amount: Decimal128.fromString(amount.amount.toString()),
+    settlementUzs: Decimal128.fromString(amount.uzs.toString()), currency: amount.currency, usdRate: amount.usdRate, paymentComment,
+  }] : [];
   let accountName = creditor;
   try {
     const error = await databaseTransaction(async (session) => {
@@ -102,20 +115,30 @@ export async function payCreditor(_previous: State, form: FormData): Promise<Sta
       if (!name) return "approvalStale" as const;
       accountName = name;
       const now = new Date();
-      await financeEntries().insertOne({
-        ...payment, creditorPayment: name, name, counterparty: name, kind: "expense", revision: 0,
+      await financeEntries().insertMany(payments.map(payment => ({
+        ...payment, creditorPayment: name, name, counterparty: name, kind: "expense" as const, revision: 0,
         createdAt: now, updatedAt: now, updatedBy: actor._id,
-      }, { session });
+      })), { session });
       await recordActivity(actor, { area: "debts", change: "activityDebtPaid", title: name, creditor: name }, session);
     });
     if (error) return { error };
   } catch (error) {
     if (error instanceof MongoServerError && error.code === 11000) {
-      if (!await financeEntries().findOne({ ...payment, creditorPayment: creditor, ...financeVisible }, { collation: creditorCollation })) return { error: "financeChanged" };
+      const matches = await Promise.all(payments.map(payment => financeEntries().findOne({
+        ...payment, creditorPayment: creditor, ...financeVisible,
+      }, { collation: creditorCollation, projection: { _id: 1 } })));
+      if (matches.some(match => !match)) return { error: "financeChanged" };
     } else {
       console.error("Creditor payment failed", error instanceof Error ? error.name : "Unknown error");
       return { error: "saveError" };
     }
+  }
+  revalidatePath(bankPath);
+  revalidatePath(bankDebtsPath);
+  if (treasury) {
+    revalidatePath(debtsPath);
+    revalidatePath(financePath);
+    completeMutation(bankDebtsPath);
   }
   complete(form, undefined, accountName);
 }

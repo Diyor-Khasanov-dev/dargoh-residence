@@ -54,6 +54,21 @@ export function getProducts(factoryId?: string | null, withMovementTotals = fals
     : warehouseProducts().find<ProductSummary>(filter, { projection: productFields }).toArray();
 }
 
+function stockAlertFilter(status: import("./warehouse").StockAlert) {
+  return status === "outOfStock" ? { quantity: 0 } : {
+    quantity: { $gt: 0 }, threshold: { $exists: true },
+    $expr: { $lte: ["$quantity", "$threshold"] },
+  };
+}
+
+export function countStockAlerts(status: import("./warehouse").StockAlert) {
+  return warehouseProducts().countDocuments(stockAlertFilter(status));
+}
+
+export function stockAlertProducts(status: import("./warehouse").StockAlert) {
+  return warehouseProducts().find<ProductSummary>(stockAlertFilter(status), { projection: productFields }).sort({ name: 1, _id: 1 });
+}
+
 export type WarehouseInventoryRow = ProductSummary & {
   purchase?: Pick<SupplyExpense, "quantity" | "unit" | "price" | "totalAmount" | "currency" | "usdRate">;
   purchasedQuantity?: number;

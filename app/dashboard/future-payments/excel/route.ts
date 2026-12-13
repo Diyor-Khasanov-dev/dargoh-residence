@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     payment.purpose, payment.payee, payment.category, payment.startDate ?? payment.dueDate, payment.dueDate, excelMoney(amount),
     payment.usdRate ? source === null ? null : excelMoney(source, "USD") : excelMoney(amount),
     payment.usdRate ? { value: Number(rateField(payment.usdRate)), numFmt: '#,##0.00## "UZS"' } : null, payment.paymentComment ?? "",
-    payment.method ? t[payment.method] : t.paymentMethodUnspecified, t[paymentStatus(payment, today)], payment.registeredDate ?? "",
+    payment.splitAmounts ? t.splitPayment : payment.method ? t[payment.method] : t.paymentMethodUnspecified, t[paymentStatus(payment, today)], payment.registeredDate ?? "",
     ];
   }));
 }

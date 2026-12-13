@@ -8,8 +8,8 @@ import { paymentUrl } from "@/lib/future-payments";
 import { creditorUrl, debtUrl } from "@/lib/debts";
 import { approvalStatus } from "@/lib/approval-data";
 import { RouteDialog } from "@/app/ui/route-dialog";
-import { financeSummaryData, findFinance, financeEntries, financeMutationFilter, getLegacyUsdRate, listFinanceLedger, requireLedger } from "@/lib/finance-data";
-import { financePeriodBounds, financePeriods, financeUrl, financePath, bankPath, type FinanceQuery, parseFinanceQuery, kassaMethods, type PaymentMethod, rateField, financeMoney, financeSummary } from "@/lib/finance";
+import { financeSummaryData, financeTotals, findFinance, financeEntries, financeMutationFilter, getLegacyUsdRate, listFinanceLedger, requireLedger } from "@/lib/finance-data";
+import { financeSummaryBounds, financePeriodBounds, financePeriods, financeUrl, financePath, bankPath, type FinanceQuery, parseFinanceQuery, kassaMethods, type PaymentMethod, rateField, financeMoney, financeSummary } from "@/lib/finance";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { employmentToday } from "@/lib/workers";
@@ -43,10 +43,12 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const closeUrl = url(query);
   const legacyUsdRate = await getLegacyUsdRate();
   const importOpen = canImport && selection === "import";
-  const [entries, summary, entry] = await Promise.all([
+  const balanceDate = !treasury && query.balanceDate && query.balanceDate <= today ? query.balanceDate : undefined;
+  const [entries, summary, entry, historicalTotals] = await Promise.all([
     listFinanceLedger(query, pageSize, locale, legacyUsdRate, transferOnly, account.role === "treasurer" ? account._id : undefined),
     financeSummaryData(query, legacyUsdRate, transferOnly),
     selection && /^[0-9a-f-]{36}$/.test(selection) ? findFinance(selection, legacyUsdRate, transferOnly) : null,
+    balanceDate ? financeTotals(financeSummaryBounds({ period: "all", end: balanceDate }, today), legacyUsdRate) : null,
   ]);
   if (entry && (treasury
     ? !await financeEntries().findOne({ _id: entry._id, ...await financeMutationFilter(account) }, { projection: { _id: 1 } })
@@ -67,20 +69,18 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const dateFormat = new Intl.DateTimeFormat(numberLocale, { dateStyle: "medium", timeZone: "UTC" });
   const periodLabel = !byDate && bounds && dateFormat.formatRange(new Date(bounds.start), new Date(new Date(bounds.end).valueOf() - 86_400_000));
   const money = financeMoney(numberLocale);
-  const { totals, opening, filtered, filteredTotals } = summary;
+  const { totals, opening, filteredTotals } = summary;
   const displaySummary = (key: "income" | "expense" | "balance", methods: readonly PaymentMethod[]) =>
-    financeSummary(filteredTotals, key, methods);
-  const currentBalance = (methods: readonly PaymentMethod[]) => money(financeSummary(totals, "balance", methods, opening));
-  const methodBalance = (methods: readonly PaymentMethod[]) =>
-    money(financeSummary(filteredTotals, "balance", methods, filtered ? undefined : opening));
-  const balanceLabel = filtered ? t.financeFilteredBalance : t.financeCurrentBalance;
+    financeSummary(treasury ? filteredTotals : historicalTotals ?? totals, key, methods);
+  const currentBalance = (methods: readonly PaymentMethod[]) => money(financeSummary(historicalTotals ?? totals, "balance", methods, opening));
+  const balanceLabel = balanceDate ? t.financeBalanceDate : t.financeCurrentBalance;
   const otherHistory = !treasury && query.method === "other";
   const summaries = [
     { key: "income", icon: ArrowDownLeft },
     { key: "expense", icon: ArrowUpRight },
     { key: "balance", icon: WalletCards },
   ] as const;
-  const displayedTotals = !treasury && filtered ? [...Object.values(filteredTotals), ...kassaMethods.map(method => totals[method])] : Object.values(totals);
+  const displayedTotals = Object.values(treasury ? totals : historicalTotals ?? totals);
   const hasUnratedEntries = displayedTotals.some(({ income, expense }) => income.missingRates || expense.missingRates);
 
   return (
@@ -103,18 +103,18 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
       </header>
       <section className="finance-summary" aria-labelledby="finance-summary-heading">
         <div className="finance-summary-header">
-          <h2 id="finance-summary-heading">{hasDateFilter ? t.financePeriodTotals : t.financeTotals}{!treasury && ` · ${t.financeByMethod}`} · UZS</h2>
-          {periodLabel && <p className="field-help">{periodLabel}</p>}
+          <h2 id="finance-summary-heading">{treasury && hasDateFilter ? t.financePeriodTotals : t.financeCurrentBalance}{!treasury && ` · ${t.financeByMethod}`} · UZS</h2>
+          {treasury && periodLabel && <p className="field-help">{periodLabel}</p>}
         </div>
-        <nav className="finance-periods" aria-label={t.financePeriod}>
+        {treasury && <nav className="finance-periods" aria-label={t.financePeriod}>
           {financePeriods.map((period) => (
             <Link key={period} href={url({ ...query, page: 1, period, start: undefined, end: undefined })} scroll={false}
               aria-current={!byDate && query.period === period ? "true" : undefined}>
               {t[period]}
             </Link>
           ))}
-        </nav>
-        {!treasury && <FinanceDateFilter key={url({ ...query, page: 1 })} locale={locale} query={query} />}
+        </nav>}
+        {!treasury && <FinanceDateFilter key={url({ ...query, page: 1 })} locale={locale} query={query} today={today} />}
         {hasUnratedEntries && <p className="finance-rate-note field-help">{t.financeMissingRates}</p>}
         {treasury ? <div className="finance-cards">
           {summaries.map(({ key, icon: Icon }) => (
@@ -137,7 +137,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           {([{ method: "cash", icon: Banknote }, { method: "transfer", icon: Landmark }] as const).map(({ method, icon: Icon }) => (
             <article key={method} className="finance-card" data-payment-balance={method}>
               <div className="finance-card-heading"><Icon size={19} aria-hidden="true" /><h3>{t[method]}</h3></div>
-              <p className="finance-total">{methodBalance([method])}</p>
+              <p className="finance-total">{currentBalance([method])}</p>
               <p className="field-help finance-method-caption">{balanceLabel}</p>
               <dl>
                 <div><dt>{t.income}</dt><dd>{money(displaySummary("income", [method]))}</dd></div>
@@ -148,18 +148,13 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           <article className="finance-card finance-method-kassa" data-payment-balance="kassa">
             <div className="finance-card-heading"><WalletCards size={19} aria-hidden="true" /><h3>{t.financeKassa}</h3></div>
             <p className="finance-total">{currentBalance(kassaMethods)}</p>
-            <p className="field-help finance-method-caption">{t.financeCurrentBalance}</p>
+            <p className="field-help finance-method-caption">{balanceLabel}</p>
             <dl>{kassaMethods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{currentBalance([method])}</dd></div>)}</dl>
-            {hasDateFilter && <dl aria-label={t.financePeriodTotals} className="finance-kassa-period">
-              <div><dt>{t.income}</dt><dd>{money(displaySummary("income", kassaMethods))}</dd></div>
-              <div><dt>{t.expense}</dt><dd>{money(displaySummary("expense", kassaMethods))}</dd></div>
-              <div><dt>{t.financePeriodMovement}</dt><dd>{money(displaySummary("balance", kassaMethods))}</dd></div>
-            </dl>}
           </article>
           <article className="finance-card finance-method-other" data-payment-balance="other">
             <div className="finance-card-heading"><h3>{t.other}</h3></div>
             <Link className="finance-total finance-other-link" href={`${url({ ...query, page: 1, method: "other" })}#finance-entries-heading`}>
-              {methodBalance(["other"])}
+              {currentBalance(["other"])}
               <span>{t.financeShowOther}<ChevronRight size={16} aria-hidden="true" /></span>
             </Link>
             <dl>
@@ -174,7 +169,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
         <FilterPanel label={t.filterEntries} activeLabel={(query.kind || query.method || query.start || query.end || query.sort !== "newest") ? t.filtersActive : undefined}>
           <FinanceFilters key={url({ ...query, page: 1, period: "all" })} query={query} locale={locale} transferOnly={transferOnly} path={path} />
         </FilterPanel>
-        {treasury && query.start && query.end && query.start > query.end && <p className="form-error" role="alert">{t.invalidDateRange}</p>}
+        {query.start && query.end && query.start > query.end && <p className="form-error" role="alert">{t.invalidDateRange}</p>}
         <div className="finance-history-heading">
           <h2 id="finance-entries-heading" className="finance-section-title">{otherHistory ? t.financeOtherHistory : t.operationHistory}</h2>
           {otherHistory && <Link className="text-link" href={`${url({ ...query, page: 1, method: undefined })}#finance-entries-heading`}>{t.allMethods}</Link>}

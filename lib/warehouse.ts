@@ -3,6 +3,9 @@ import type { EnteredQuantity, Unit } from "./quantity";
 import type { Role } from "./workers";
 
 export const warehousePath = "/dashboard/warehouse";
+export const stockAlertPaths = { lowStock: `${warehousePath}/low-stock`, outOfStock: `${warehousePath}/out-of-stock` } as const;
+export type StockAlert = keyof typeof stockAlertPaths;
+
 export const warehouseOverviewPath = `${warehousePath}/overview`;
 
 export function canViewWarehouse(role: Role) {
