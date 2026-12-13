@@ -21,7 +21,7 @@ export default async function ApprovalsPage() {
   const status = { approved: t.approvalApproved, pending: t.approvalPending, rejected: t.approvalRejected, used: t.approvalUsed };
 
   const areas = { finance: t.finance, supply: t.supply, request: t.requests, debt: t.debts,
-    futurePayment: t.futurePayments, product: t.warehouse, movement: t.warehouse, factory: t.factories };
+    futurePayment: t.futurePayments, product: t.warehouse, movement: t.warehouse, factory: t.factories, payrollWorker: t.payroll };
 
   return (
     <section aria-labelledby="approvals-heading">

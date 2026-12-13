@@ -1,8 +1,8 @@
 import { isEmploymentDate } from "./workers";
 
 export const payrollPath = "/dashboard/payroll";
-export const attendanceStates = ["worked", "absent", "excused"] as const;
-export type Attendance = Partial<Record<string, typeof attendanceStates[number]>>;
+export const attendanceStates = ["worked", "absent", "late"] as const;
+export type Attendance = Partial<Record<string, typeof attendanceStates[number] | "excused">>;
 export type PayrollMode = "automatic" | "manual";
 export const payrollPaymentKinds = ["advance", "salary"] as const;
 
@@ -22,15 +22,17 @@ export function payrollCalendar(month: string, worker: { startDate: string; endD
   return { calendar, days, firstWeekday: (start.getUTCDay() + 6) % 7 };
 }
 
-export function payrollAmounts(monthly: bigint, calendar: ReturnType<typeof payrollCalendar>) {
+export function payrollAmounts(monthly: bigint, calendar: ReturnType<typeof payrollCalendar>, workDays?: number) {
   const eligible = calendar.calendar.filter(day => day.eligible);
-  const paidDays = eligible.filter(day => day.status === "worked" || day.status === "excused").length;
-  const days = BigInt(calendar.days);
+  const scheduledDays = workDays ?? calendar.days;
+  const paidDays = Math.min(scheduledDays, eligible.filter(day => day.status === "worked" || day.status === "late" || day.status === "excused").length);
+  const days = BigInt(scheduledDays);
   return {
     daily: (monthly + days / BigInt(2)) / days,
     earned: (monthly * BigInt(paidDays) + days / BigInt(2)) / days,
     paidDays,
-    unmarked: eligible.filter(day => !day.status).length,
+    scheduledDays,
+    unmarked: Math.max(0, Math.min(scheduledDays, eligible.length) - eligible.filter(day => day.status).length),
     lastDay: eligible.at(-1)?.day,
   };
 }

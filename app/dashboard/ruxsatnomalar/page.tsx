@@ -11,6 +11,7 @@ import { requestsUrl } from "@/lib/warehouse-requests";
 import { productUrl, warehousePath } from "@/lib/warehouse";
 import { supplyUrl } from "@/lib/supply";
 import { requirePermissionRecipient, listGrantedPermissions, permissionStillAvailable } from "@/lib/permission-inbox";
+import { payrollPath } from "@/lib/payroll";
 import { tablePage, tableUrl } from "@/lib/table-query";
 import { MarkPermissionsRead } from "./mark-read";
 
@@ -53,6 +54,7 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
           : entry.scope === "debt" ? debtUrl(undefined, `${entry.operation}-${entry.id}`)
           : entry.scope === "futurePayment" ? paymentUrl(undefined, `${entry.operation}-${entry.id}`)
           : entry.scope === "request" ? requestsUrl(1, entry.id)
+          : entry.scope === "payrollWorker" ? tableUrl(payrollPath, { worker: entry.id, roster: entry.operation })
           : entry.scope === "factory" ? tableUrl(warehousePath, { factory: entry.id, operation: `factory-${entry.operation}` })
           : entry.scope === "product" ? productUrl(entry.id, entry.operation === "delete" ? "remove" : "product")
           : entry.scope === "movement" && entry.productId ? productUrl(entry.productId, entry.operation === "delete" ? `delete-${entry.id}` : entry.id)

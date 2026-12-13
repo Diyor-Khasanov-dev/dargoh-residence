@@ -11,11 +11,32 @@ export type PayrollRecord = {
   month: string;
   revision: number;
   monthly?: string;
+  workDays?: number;
+  attendance?: Attendance;
   mode?: PayrollMode;
   directorAttendance?: Attendance;
   manualAttendance?: Attendance;
   salaryPosted?: true;
 };
+
+export const activePayrollWorker = { deletedAt: { $exists: false } } as const;
+
+export type PayrollWorker = {
+  _id: string;
+  name: string;
+  revision: number;
+  blocked?: boolean;
+  deletedAt?: Date;
+  activityVersion?: number;
+};
+
+export function payrollWorkers() {
+  return getDatabase().collection<PayrollWorker>("payroll_workers");
+}
+
+export function effectiveAttendance(payroll: PayrollRecord | null): Attendance {
+  return payroll?.attendance ?? (payroll?.mode === "manual" ? payroll.manualAttendance : payroll?.directorAttendance) ?? {};
+}
 
 export function payrollRecords() {
   return getDatabase().collection<PayrollRecord>("payroll_months");

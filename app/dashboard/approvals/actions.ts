@@ -18,6 +18,8 @@ import { debtsPath } from "@/lib/debts";
 import { editablePayments, futurePayments } from "@/lib/future-payment-data";
 import { futurePaymentsPath } from "@/lib/future-payments";
 import { factories } from "@/lib/warehouse-factories";
+import { activePayrollWorker, payrollWorkers } from "@/lib/payroll-data";
+import { payrollPath } from "@/lib/payroll";
 import { requireDirector } from "@/lib/worker-data";
 
 type RequestState = { error?: MessageKey; submitted?: boolean };
@@ -31,7 +33,7 @@ export async function requestApproval(input: ApprovalTarget, reason: unknown): P
   if (!target) return { error: "checkFields" };
 
   const account = target.scope === "finance" ? await requireLedger()
-    : (target.scope === "debt" || target.scope === "futurePayment") ? await requireAccountant()
+    : (target.scope === "debt" || target.scope === "futurePayment" || target.scope === "payrollWorker") ? await requireAccountant()
     : target.scope === "supply" ? await requireSupplier() : await requireWarehouseman();
   if (account.role === "director") return { error: "checkFields" };
   const comment = typeof reason === "string" ? reason.trim() : "";
@@ -97,6 +99,9 @@ export async function requestApproval(input: ApprovalTarget, reason: unknown): P
         field("requestCreatedBy", request.creatorName);
         field("requestNote", request.note);
       }
+    } else if (target.scope === "payrollWorker") {
+      const worker = await payrollWorkers().findOne({ _id: target.id, revision: target.revision, ...activePayrollWorker });
+      title = worker?.name;
     } else if (target.scope === "factory") {
       const factory = await factories().findOne({ _id: target.id, revision: target.revision }, { projection: { name: 1 } });
       if (factory && (target.operation === "edit" || !await warehouseProducts().findOne({ factoryId: target.id }, { projection: { _id: 1 } }))) {
@@ -151,6 +156,7 @@ function revalidateApprovalViews(scope: ApprovalTarget["scope"]) {
   revalidatePath(supplierPermissionsPath);
   if (scope === "request") revalidatePath(requestsPath);
   else if (scope === "debt") revalidatePath(debtsPath);
+  else if (scope === "payrollWorker") revalidatePath(payrollPath);
   else if (scope === "futurePayment") revalidatePath(futurePaymentsPath);
   else if (scope === "finance") {
     revalidatePath(financePath);

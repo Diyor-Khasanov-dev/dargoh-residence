@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState } from "react";
-import { amountField, paymentMethods } from "@/lib/finance";
+import { useActionState, useState } from "react";
+import { amountField, financeMoney, parseAmount, paymentMethods } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
-import { attendanceStates, payrollPaymentKinds, type PayrollMode, type payrollCalendar } from "@/lib/payroll";
+import { attendanceStates, payrollPaymentKinds, type payrollCalendar } from "@/lib/payroll";
+import { saveRosterWorker } from "./roster-actions";
 import { payPayroll, savePayroll } from "./actions";
 
 type Context = { worker: string; month: string; revision: number; locale: Locale };
@@ -20,23 +21,29 @@ function PayrollError({ error, locale }: { error?: keyof typeof messages.uz; loc
   return error && <p className="form-error" role="alert">{messages[locale][error]}</p>;
 }
 
-export function PayrollSettings({ context, monthly, mode, locked }: {
-  context: Context; monthly?: string; mode?: PayrollMode; locked: boolean;
+export function PayrollSettings({ context, monthly, workDays, daysInMonth, locked }: {
+  context: Context; monthly?: string; workDays?: number; daysInMonth: number; locked: boolean;
 }) {
   const t = messages[context.locale];
   const [state, action, pending] = useActionState(savePayroll.bind(null, "settings"), {});
+  const [salary, setSalary] = useState(monthly ? amountField(monthly) : "");
+  const [workdays, setWorkdays] = useState(String(workDays ?? (monthly ? daysInMonth : "")));
+  const parsed = parseAmount(salary);
+  const days = Number(workdays);
+  const validDays = Number.isInteger(days) && days > 0 && days <= daysInMonth;
+  const daily = parsed !== null && validDays ? (parsed + BigInt(days) / BigInt(2)) / BigInt(days) : null;
+  const money = financeMoney(context.locale === "uz" ? "uz-Latn-UZ" : "ru-RU");
   return <form action={action} className="finance-card payroll-form">
     <PayrollContext {...context} />
     <label className="field">{t.payrollMonthly} (UZS)
-      <input name="monthly" defaultValue={monthly ? amountField(monthly) : ""} inputMode="decimal" maxLength={15}
+      <input name="monthly" value={salary} onChange={event => setSalary(event.target.value)} inputMode="decimal" maxLength={15}
         pattern="[0-9]{1,12}([.,][0-9]{1,2})?" required disabled={locked} />
     </label>
-    <label className="field">{t.payrollMode}
-      <select name="mode" defaultValue={mode ?? "automatic"} disabled={locked}>
-        <option value="automatic">{t.payrollAutomatic}</option>
-        <option value="manual">{t.payrollManual}</option>
-      </select>
+    <label className="field">{t.payrollWorkDays}
+      <input name="workDays" type="number" min={1} max={daysInMonth} step={1} value={workdays}
+        onChange={event => setWorkdays(event.target.value)} required disabled={locked} />
     </label>
+    {daily !== null && <p className="field-help" role="status">{t.payrollDaily} · <strong>{money(daily)}</strong></p>}
     <PayrollError error={state.error} locale={context.locale} />
     {!locked && <button type="submit" className="button-primary" disabled={pending}>{pending ? t.saving : t.save}</button>}
   </form>;
@@ -47,18 +54,25 @@ export function PayrollAttendance({ context, monthCalendar, editable, today }: {
 }) {
   const t = messages[context.locale];
   const [state, action, pending] = useActionState(savePayroll.bind(null, "attendance"), {});
-  const labels = { worked: t.payrollWorked, absent: t.payrollAbsent, excused: t.payrollExcused };
+  const [statuses, setStatuses] = useState(() => Object.fromEntries(monthCalendar.calendar.map(({ day, status }) => [day, status])));
+  const labels = { worked: t.payrollWorked, absent: t.payrollAbsent, late: t.payrollLate, excused: t.payrollExcused };
   const weekdays = new Intl.DateTimeFormat(context.locale === "uz" ? "uz-Latn-UZ" : "ru-RU", { weekday: "short", timeZone: "UTC" });
   return <form action={action} className="finance-card payroll-attendance">
     <PayrollContext {...context} />
     <h2>{t.payrollAttendance}</h2>
+    <div className="payroll-legend">{attendanceStates.map(status => <span key={status} data-attendance={status}>{labels[status]}</span>)}</div>
     <div className="payroll-calendar">
       {Array.from({ length: 7 }, (_, i) => <strong key={i}>{weekdays.format(new Date(Date.UTC(2024, 0, i + 1)))}</strong>)}
       {Array.from({ length: monthCalendar.firstWeekday }, (_, i) => <span key={i} aria-hidden="true" />)}
-      {monthCalendar.calendar.map(({ day, eligible, status }) => <div key={day} className="payroll-day" data-attendance={status}>
+      {monthCalendar.calendar.map(({ day, eligible, status }) => <div key={day} className="payroll-day" data-attendance={statuses[day]}>
         <time dateTime={day}>{Number(day.slice(-2))}</time>
-        {editable && eligible && day <= today ? <select aria-label={day} name={day} defaultValue={status ?? ""}>
+        {editable && eligible && day <= today ? <select aria-label={day} name={day} value={statuses[day] ?? ""}
+          onChange={event => {
+            const value = event.target.value;
+            setStatuses(current => ({ ...current, [day]: value === "excused" ? value : attendanceStates.find(state => state === value) }));
+          }}>
           <option value="">{t.payrollUnmarked}</option>
+          {status === "excused" && <option value="excused">{labels.excused}</option>}
           {attendanceStates.map(value => <option key={value} value={value}>{labels[value]}</option>)}
         </select> : <span>{eligible ? status ? labels[status] : t.payrollUnmarked : t.payrollOutside}</span>}
       </div>)}
@@ -90,5 +104,36 @@ export function PayrollPayment({ context, paymentId, transferOnly, advanceAllowe
     </label>
     <PayrollError error={state.error} locale={context.locale} />
     <button type="submit" className="button-primary" disabled={pending}>{pending ? t.saving : t.payCreditor}</button>
+  </form>;
+}
+
+export function PayrollRosterForm({ operation, locale, month, worker, options }: {
+  operation: "add" | "edit" | "delete" | "block" | "unblock";
+  locale: Locale;
+  month: string;
+  worker?: { _id: string; name: string; revision: number };
+  options?: { _id: string; fullName: string }[];
+}) {
+  const t = messages[locale];
+  const [state, action, pending] = useActionState(saveRosterWorker.bind(null, operation), {});
+  const label = { add: t.payrollEnroll, edit: t.save, delete: t.payrollRemove, block: t.payrollBlock, unblock: t.payrollUnblock }[operation];
+  return <form action={action} className="finance-card payroll-form">
+    <input type="hidden" name="month" value={month} />
+    {worker && <>
+      <input type="hidden" name="worker" value={worker._id} />
+      <input type="hidden" name="revision" value={worker.revision} />
+    </>}
+    {operation === "add" && <label className="field">{t.fullName}
+      <select name="worker" required defaultValue=""><option value="" disabled>{t.payrollChooseWorker}</option>
+        {options?.map(item => <option key={item._id} value={item._id}>{item.fullName}</option>)}
+      </select>
+    </label>}
+    {operation === "edit" && <label className="field">{t.fullName}
+      <input name="name" defaultValue={worker?.name} minLength={2} maxLength={120} required />
+    </label>}
+    {operation === "delete" && <p className="field-help">{t.payrollRemovePrompt}</p>}
+    <PayrollError error={state.error} locale={locale} />
+    <button type="submit" className={operation === "delete" || operation === "block" ? "button-secondary button-danger" : "button-primary"}
+      disabled={pending || (operation === "add" && !options?.length)}>{pending ? t.saving : label}</button>
   </form>;
 }
