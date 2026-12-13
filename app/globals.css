@@ -1411,3 +1411,28 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 .finance-other-link span { display: flex; align-items: center; gap: .2rem; color: var(--gold-ink); font-size: .85rem; }
 .finance-history-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .75rem; }
 #finance-entries-heading { scroll-margin-top: 5rem; }
+
+.finance-summary-date-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: .65rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.finance-summary-date-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  padding-top: 1.45rem;
+}
+
+.finance-summary-date-actions button { margin-top: 0; }
+.finance-card .finance-kassa-period { margin-top: .65rem; }
+.finance-kassa-period > div:last-child { font-weight: 700; }
+
+@media (max-width: 44rem) {
+  .finance-summary-date-filter > .finance-date-filters { flex-basis: 100%; }
+  .finance-summary-date-actions { padding-top: 0; }
+}
