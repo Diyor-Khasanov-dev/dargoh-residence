@@ -24,10 +24,10 @@ function FinanceDateFields({ locale, query }: { locale: Locale; query: FinanceQu
 
 export function FinanceDateFilter({ locale, query, today }: { locale: Locale; query: FinanceQuery; today: string }) {
   const t = messages[locale];
-  return <Form action={financePath} aria-label={t.financeBalanceDate} className="finance-summary-date-filter" scroll={false}>
+  return <Form action={financePath} aria-label={t.financeOperationDate} className="finance-summary-date-filter" scroll={false}>
     {Array.from(new URLSearchParams(financeUrl(query).split("?")[1]), ([name, value]) =>
       name !== "balanceDate" && name !== "balancePeriod" && <input key={name} type="hidden" name={name} value={value} />)}
-    <label className="field">{t.financeBalanceDate}
+    <label className="field">{t.financeOperationDate}
       <input type="date" name="balanceDate" defaultValue={query.balanceDate ?? ""} max={today} />
     </label>
     <div className="finance-summary-date-actions">
