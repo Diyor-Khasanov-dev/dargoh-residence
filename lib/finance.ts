@@ -15,7 +15,9 @@ export type EntryKind = typeof entryKinds[number];
 export type PaymentMethod = typeof paymentMethods[number];
 export type FinanceSort = typeof financeSorts[number];
 
-export type FinanceQuery = { page: number; sort: FinanceSort; kind?: EntryKind; method?: PaymentMethod; period: FinancePeriod; start?: string; end?: string };
+export const financeSearchLimit = 120;
+
+export type FinanceQuery = { q?: string; page: number; sort: FinanceSort; kind?: EntryKind; method?: PaymentMethod; period: FinancePeriod; start?: string; end?: string };
 
 export function canViewFinance(role: Role) {
   return role === "director" || role === "accountant";
@@ -25,8 +27,9 @@ export function canViewLedger(role: Role) {
   return canViewFinance(role) || role === "treasurer";
 }
 
-export function parseFinanceQuery(values: { page?: unknown; sort?: unknown; kind?: unknown; method?: unknown; period?: unknown; start?: unknown; end?: unknown }): FinanceQuery {
+export function parseFinanceQuery(values: { q?: unknown; page?: unknown; sort?: unknown; kind?: unknown; method?: unknown; period?: unknown; start?: unknown; end?: unknown }): FinanceQuery {
   return {
+    q: typeof values.q === "string" ? values.q.trim().slice(0, financeSearchLimit) || undefined : undefined,
     page: typeof values.page === "string" && /^\d{1,5}$/.test(values.page) ? Math.max(1, Number(values.page)) : 1,
     sort: financeSorts.find((value) => value === values.sort) ?? "newest",
     kind: entryKinds.find((value) => value === values.kind),
@@ -43,6 +46,7 @@ export const bankPath = "/dashboard/bank";
 
 export function financeUrl(query?: FinanceQuery, entry?: string, path = financePath) {
   const params = new URLSearchParams();
+  if (query?.q) params.set("q", query.q);
   if (query && query.page !== 1) params.set("page", String(query.page));
   if (query && query.sort !== "newest") params.set("sort", query.sort);
   if (query?.kind) params.set("kind", query.kind);

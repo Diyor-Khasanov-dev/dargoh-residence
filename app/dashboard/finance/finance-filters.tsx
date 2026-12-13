@@ -26,6 +26,7 @@ export function FinanceDateFilter({ locale, query }: { locale: Locale; query: Fi
   const t = messages[locale];
   return <Form action={financePath} aria-label={t.financeDateFilter} className="finance-summary-date-filter" scroll={false}>
     <input type="hidden" name="period" value="all" />
+    {query.q && <input type="hidden" name="q" value={query.q} />}
     {query.kind && <input type="hidden" name="kind" value={query.kind} />}
     {query.method && <input type="hidden" name="method" value={query.method} />}
     <input type="hidden" name="sort" value={query.sort} />
@@ -48,6 +49,7 @@ export function FinanceFilters({ locale, query, transferOnly = false, path = fin
   return (
     <Form action={path} className="worker-filters finance-filters">
       <input type="hidden" name="period" value={query.period} />
+      {query.q && <input type="hidden" name="q" value={query.q} />}
       <Dropdown name="kind" label={t.entryKind} value={kind} onChange={setKind}
         options={[{ value: "all", label: t.allKinds }, ...entryKinds.map((value) => ({ value, label: t[value] }))]} />
       {transferOnly ? <input type="hidden" name="method" value="transfer" /> : <Dropdown name="method" label={t.paymentMethod} value={method} onChange={setMethod}
@@ -61,7 +63,7 @@ export function FinanceFilters({ locale, query, transferOnly = false, path = fin
       <div className="worker-filter-actions finance-filter-actions">
         <button type="submit" className="button-primary">{t.apply}</button>
         {(query.kind || query.method || query.sort !== "newest" || (transferOnly && (query.start || query.end))) &&
-          <Link className="button-link button-secondary" href={financeUrl({ page: 1, sort: "newest", period: query.period, start: transferOnly ? undefined : query.start, end: transferOnly ? undefined : query.end }, undefined, path)}>{t.clearFilters}</Link>}
+          <Link className="button-link button-secondary" href={financeUrl({ q: query.q, page: 1, sort: "newest", period: query.period, start: transferOnly ? undefined : query.start, end: transferOnly ? undefined : query.end }, undefined, path)}>{t.clearFilters}</Link>}
       </div>
     </Form>
   );

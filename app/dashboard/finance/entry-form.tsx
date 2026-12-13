@@ -23,6 +23,7 @@ function QueryFields({ query }: { query: FinanceQuery }) {
   return (
     <>
       <input type="hidden" name="page" value={query.page} />
+      {query.q && <input type="hidden" name="q" value={query.q} />}
       <input type="hidden" name="sort" value={query.sort} />
       <input type="hidden" name="filterKind" value={query.kind ?? ""} />
       <input type="hidden" name="filterMethod" value={query.method ?? ""} />
