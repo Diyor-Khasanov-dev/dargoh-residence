@@ -16,7 +16,7 @@ import { employmentToday } from "@/lib/workers";
 import { EntryDelete, EntryForm } from "./entry-form";
 import { ExcelImport } from "./excel-tools";
 import { OpeningBalanceForm } from "./opening-balance-form";
-import { FinanceFilters } from "./finance-filters";
+import { FinanceDateFilter, FinanceFilters } from "./finance-filters";
 
 const pageSize = 25;
 
@@ -38,6 +38,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const selection = typeof params.entry === "string" && canEdit ? params.entry : null;
   const openingOpen = !treasury && account.role === "director" && params.entry === "opening";
   const byDate = Boolean(query.start || query.end);
+  const hasDateFilter = byDate || query.period !== "all";
   const closeUrl = url(query);
   const legacyUsdRate = await getLegacyUsdRate();
   const importOpen = canImport && selection === "import";
@@ -101,7 +102,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
       </header>
       <section className="finance-summary" aria-labelledby="finance-summary-heading">
         <div className="finance-summary-header">
-          <h2 id="finance-summary-heading">{byDate || query.period !== "all" ? t.financePeriodTotals : t.financeTotals}{!treasury && ` · ${t.financeByMethod}`} · UZS</h2>
+          <h2 id="finance-summary-heading">{hasDateFilter ? t.financePeriodTotals : t.financeTotals}{!treasury && ` · ${t.financeByMethod}`} · UZS</h2>
           {periodLabel && <p className="field-help">{periodLabel}</p>}
         </div>
         <nav className="finance-periods" aria-label={t.financePeriod}>
@@ -112,6 +113,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
             </Link>
           ))}
         </nav>
+        {!treasury && <FinanceDateFilter key={url({ ...query, page: 1 })} locale={locale} query={query} />}
         {hasUnratedEntries && <p className="finance-rate-note field-help">{t.financeMissingRates}</p>}
         {treasury ? <div className="finance-cards">
           {summaries.map(({ key, icon: Icon }) => (
@@ -147,6 +149,11 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
             <p className="finance-total">{currentBalance(kassaMethods)}</p>
             <p className="field-help finance-method-caption">{t.financeCurrentBalance}</p>
             <dl>{kassaMethods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{currentBalance([method])}</dd></div>)}</dl>
+            {hasDateFilter && <dl aria-label={t.financePeriodTotals} className="finance-kassa-period">
+              <div><dt>{t.income}</dt><dd>{money(displaySummary("income", kassaMethods))}</dd></div>
+              <div><dt>{t.expense}</dt><dd>{money(displaySummary("expense", kassaMethods))}</dd></div>
+              <div><dt>{t.financePeriodMovement}</dt><dd>{money(displaySummary("balance", kassaMethods))}</dd></div>
+            </dl>}
           </article>
           <article className="finance-card finance-method-other" data-payment-balance="other">
             <div className="finance-card-heading"><h3>{t.other}</h3></div>
@@ -165,7 +172,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
         <FilterPanel label={t.filterEntries} activeLabel={(query.kind || query.method || query.start || query.end || query.sort !== "newest") ? t.filtersActive : undefined}>
           <FinanceFilters key={url({ ...query, page: 1, period: "all" })} query={query} locale={locale} transferOnly={transferOnly} path={path} />
         </FilterPanel>
-        {query.start && query.end && query.start > query.end && <p className="form-error" role="alert">{t.invalidDateRange}</p>}
+        {treasury && query.start && query.end && query.start > query.end && <p className="form-error" role="alert">{t.invalidDateRange}</p>}
         <div className="finance-history-heading">
           <h2 id="finance-entries-heading" className="finance-section-title">{otherHistory ? t.financeOtherHistory : t.operationHistory}</h2>
           {otherHistory && <Link className="text-link" href={`${url({ ...query, page: 1, method: undefined })}#finance-entries-heading`}>{t.allMethods}</Link>}
