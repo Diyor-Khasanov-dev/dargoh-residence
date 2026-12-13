@@ -42,11 +42,12 @@ const destinations = [
   { href: "/dashboard/workers", label: "workers", icon: UsersRound },
 ] as const;
 
-export function DashboardShell({ children, locale, role, fullName, languageSwitch }: {
+export function DashboardShell({ children, locale, role, fullName, languageSwitch, initialPermissions }: {
   children: React.ReactNode;
   locale: Locale;
   role: Role;
   fullName?: string;
+  initialPermissions: number;
   languageSwitch: React.ReactNode;
 }) {
   const t = messages[locale];
@@ -59,12 +60,11 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
   const home = role === "treasurer" ? bankPath : role === "director" ? financePath : "/dashboard";
   const notificationCount = useBadgeCount(canViewFinance(role) ? "/api/activity-count" : undefined);
   const supplyRequestCount = useBadgeCount(role === "supplier" ? "/api/supply/request-count" : undefined);
-  const unreadPermissions = useBadgeCount(role !== "director" ? "/api/supply/permission-count" : undefined, supplierPermissionReadEvent);
+  const permissionCount = useBadgeCount(role !== "director" ? "/api/permission-count" : undefined, supplierPermissionReadEvent, initialPermissions);
   const lowStockCount = useBadgeCount(role === "warehouseman" ? "/api/warehouse-stock-count?status=lowStock" : undefined);
   const outOfStockCount = useBadgeCount(role === "warehouseman" ? "/api/warehouse-stock-count?status=outOfStock" : undefined);
   const receiptCount = useBadgeCount(role === "warehouseman" ? "/api/dashboard-count?kind=receipts" : undefined);
   const paymentCount = useBadgeCount(canViewFinance(role) || role === "treasurer" ? "/api/dashboard-count?kind=payments" : undefined);
-  const permissionCount = pathname === supplierPermissionsPath ? 0 : unreadPermissions;
   const links = destinations.filter(({ href, label }) => {
     if (role === "treasurer") return label === "bank" || label === "payroll" || label === "supplierPermissions" || href === bankDebtsPath || href === bankFuturePaymentsPath;
     if (href === bankDebtsPath || href === bankFuturePaymentsPath) return false;
@@ -124,7 +124,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
                 <Icon aria-hidden="true" />
                 {label === "notifications" && <CountBadge id={unreadId} label={t.activityUnread} count={notificationCount} />}
                 {label === "supply" && <CountBadge id={supplyRequestId} label={role === "warehouseman" ? t.unverified : t.approvedSupplyRequests} count={role === "warehouseman" ? receiptCount : supplyRequestCount} />}
-                {label === "supplierPermissions" && <CountBadge id={permissionId} label={t.supplierPermissionsUnread} count={permissionCount} />}
+                {label === "supplierPermissions" && <CountBadge id={permissionId} label={t.supplierPermissionsUnread} count={permissionCount} exact />}
                 {label === "futurePayments" && <CountBadge id={`${id}-planned-count`} label={t.futurePayments} count={paymentCount} />}
                 {label === "lowStockProducts" && <CountBadge id={`${id}-low-stock`} label={t.lowStockProducts} count={lowStockCount} />}
                 {label === "outOfStockProducts" && <CountBadge id={`${id}-out-of-stock`} label={t.outOfStockProducts} count={outOfStockCount} />}

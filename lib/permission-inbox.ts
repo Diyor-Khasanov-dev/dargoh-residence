@@ -21,7 +21,7 @@ export function unreadPermissions(recipientId: string): Filter<Approval> {
 }
 
 export function countUnreadPermissions(recipientId: string) {
-  return approvals().countDocuments(unreadPermissions(recipientId), { limit: 100 });
+  return approvals().countDocuments(unreadPermissions(recipientId));
 }
 
 export async function listGrantedPermissions(recipientId: string, skip: number, limit: number) {
