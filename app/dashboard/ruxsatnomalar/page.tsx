@@ -32,7 +32,7 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
   const { entries, through } = await listGrantedPermissions(actor._id, (page - 1) * pageSize, pageSize + 1);
   const visible = entries.slice(0, pageSize);
   const [availability, supplies] = await Promise.all([Promise.all(visible.map(entry => permissionStillAvailable(entry, actor))), supplyExpenses().find(
-    { ...visibleSupply(actor), _id: { $in: visible.filter(entry => entry.scope === "supply").map(entry => entry.id) } },
+    { ...visibleSupply(actor), supplierId: actor._id, _id: { $in: visible.filter(entry => entry.scope === "supply").map(entry => entry.id) } },
     { projection: { revision: 1 } },
   ).toArray()]);
   const revisions = new Map(supplies.map(record => [record._id, record.revision]));

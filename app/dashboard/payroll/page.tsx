@@ -4,16 +4,14 @@ import Form from "next/form";
 import { ApprovalGate } from "@/app/dashboard/approvals/approval-gate";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import { approvalStatus } from "@/lib/approval-data";
-import { authCollections } from "@/lib/database";
 import { financeMoney } from "@/lib/finance";
 import { requireLedger } from "@/lib/finance-data";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
 import { payrollAmounts, payrollCalendar, payrollPath, validPayrollMonth } from "@/lib/payroll";
-import { activePayrollWorker, effectiveAttendance, payrollKey, payrollLedger, payrollRecords, payrollWorkers } from "@/lib/payroll-data";
+import { activePayrollWorker, effectiveAttendance, payrollKey, payrollLedger, payrollRecords, payrollWorkerProfile, payrollWorkers } from "@/lib/payroll-data";
 import { tablePage, tableUrl } from "@/lib/table-query";
 import { employmentToday, isWorkerId } from "@/lib/workers";
-import { findWorker, workerFilter } from "@/lib/worker-data";
 import { PayrollAttendance, PayrollPayment, PayrollRosterForm, PayrollSettings } from "./forms";
 
 export default async function PayrollPage({ searchParams }: PageProps<"/dashboard/payroll">) {
@@ -25,7 +23,7 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
   const month = typeof params.month === "string" && validPayrollMonth(params.month) && params.month <= currentMonth ? params.month : currentMonth;
   const selected = typeof params.worker === "string" && isWorkerId(params.worker) ? params.worker : undefined;
   const roster = selected ? await payrollWorkers().findOne({ _id: selected, ...activePayrollWorker }) : null;
-  const worker = roster ? await findWorker(roster._id) : null;
+  const worker = roster ? await payrollWorkerProfile(roster) : null;
   const page = tablePage(params.page);
   const size = 25;
   const director = actor.role === "director";
@@ -35,15 +33,13 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
   const target = operation && roster ? { scope: "payrollWorker" as const, id: roster._id, revision: roster.revision, operation } : undefined;
   const transferOnly = actor.role === "treasurer";
   const key = worker ? payrollKey(worker._id, month) : "";
-  const [workers, payroll, payments, choices, approval] = await Promise.all([
+  const [workers, payroll, payments, approval] = await Promise.all([
     worker ? [] : payrollWorkers().find(activePayrollWorker).sort({ name: 1, _id: 1 }).skip((page - 1) * size).limit(size + 1).toArray(),
     worker ? payrollRecords().findOne({ _id: key }) : null,
     worker && !director ? payrollLedger(key, transferOnly).toArray() : [],
-    adding ? payrollWorkers().distinct("_id", activePayrollWorker).then(ids =>
-      authCollections().accounts.find<{ _id: string; fullName: string }>({ ...workerFilter, _id: { $nin: ids } },
-        { projection: { fullName: 1 } }).sort({ fullName: 1 }).toArray()) : [],
     target ? approvalStatus(actor._id, target) : undefined,
   ]);
+  const workerName = (item: { name: string; _id: string }) => item.name || `${t.payrollUnnamed} · ${item._id.slice(0, 8)}`;
   const money = financeMoney(locale === "uz" ? "uz-Latn-UZ" : "ru-RU");
   const calendar = worker ? payrollCalendar(month, worker, effectiveAttendance(payroll)) : null;
   const amounts = calendar && payroll?.monthly && !director ? payrollAmounts(BigInt(payroll.monthly), calendar, payroll.workDays) : null;
@@ -59,7 +55,7 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
   return <section aria-labelledby="payroll-heading">
     <header className="dashboard-heading workers-heading">
       <div>{worker && <Link className="text-link" href={url(1)}>{t.payroll}</Link>}
-        <h1 id="payroll-heading" tabIndex={-1}>{roster?.name ?? t.payroll}</h1>
+        <h1 id="payroll-heading" tabIndex={-1}>{roster ? workerName(roster) : t.payroll}</h1>
       </div>
       {accountant && !worker && <Link className="button-link button-primary" href={manageUrl("add")}>{t.payrollEnroll}</Link>}
       <Form action={payrollPath} className="payroll-month-filter">
@@ -106,7 +102,7 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
       {workers.length ? <div className="records-table-wrap"><table className="records-table">
         <thead><tr><th>{t.fullName}</th><th>{t.status}</th></tr></thead>
         <tbody>{workers.slice(0, size).map(worker => <tr key={worker._id}>
-          <th scope="row"><Link className="text-link" href={url(page, worker._id)}>{worker.name}</Link></th>
+          <th scope="row"><Link className="text-link" href={url(page, worker._id)}>{workerName(worker)}</Link></th>
           <td>{worker.blocked ? t.blocked : t.active}</td>
         </tr>)}</tbody>
       </table></div> : <p className="workers-empty">{t.payrollEmpty}</p>}
@@ -117,12 +113,12 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
     </>}
     {adding && <RouteDialog title={t.payrollEnroll} closeLabel={t.close} closeUrl={closeUrl}
       queryParam="roster" triggerId="payroll-heading" fallbackTriggerId="payroll-heading">
-      <PayrollRosterForm operation="add" locale={locale} month={month} options={choices} />
+      <PayrollRosterForm operation="add" locale={locale} month={month} newId={randomUUID()} />
     </RouteDialog>}
     {operation && target && roster && <RouteDialog key={operation} title={operation === "edit" ? t.edit : t.payrollRemove}
       closeLabel={t.close} closeUrl={closeUrl} queryParam="roster" triggerId="payroll-heading" fallbackTriggerId="payroll-heading">
       <ApprovalGate key={target.revision} status={approval} target={target} locale={locale}>
-        <PayrollRosterForm operation={operation} locale={locale} month={month} worker={roster} />
+        <PayrollRosterForm operation={operation} locale={locale} month={month} worker={worker ?? roster} />
       </ApprovalGate>
     </RouteDialog>}
   </section>;

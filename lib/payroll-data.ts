@@ -1,6 +1,8 @@
 import "server-only";
 
 import type { ClientSession } from "mongodb";
+import { findWorker } from "./worker-data";
+import type { WorkerRole } from "./workers";
 import { getDatabase } from "./database";
 import { financeEntries, financeVisible } from "./finance-data";
 import type { Attendance, PayrollMode } from "./payroll";
@@ -24,6 +26,9 @@ export const activePayrollWorker = { deletedAt: { $exists: false } } as const;
 export type PayrollWorker = {
   _id: string;
   name: string;
+  role?: WorkerRole;
+  startDate?: string;
+  endDate?: string | null;
   revision: number;
   blocked?: boolean;
   deletedAt?: Date;
@@ -32,6 +37,15 @@ export type PayrollWorker = {
 
 export function payrollWorkers() {
   return getDatabase().collection<PayrollWorker>("payroll_workers");
+}
+
+// Older payroll roster entries reference worker accounts for their employment dates.
+export async function payrollWorkerProfile(worker: PayrollWorker) {
+  if (worker.startDate && worker.role) {
+    return { ...worker, role: worker.role, startDate: worker.startDate, endDate: worker.endDate ?? null };
+  }
+  const account = await findWorker(worker._id);
+  return account ? { ...worker, role: account.role, startDate: account.startDate, endDate: account.endDate } : null;
 }
 
 export function effectiveAttendance(payroll: PayrollRecord | null): Attendance {

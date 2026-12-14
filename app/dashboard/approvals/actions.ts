@@ -101,7 +101,11 @@ export async function requestApproval(input: ApprovalTarget, reason: unknown): P
       }
     } else if (target.scope === "payrollWorker") {
       const worker = await payrollWorkers().findOne({ _id: target.id, revision: target.revision, ...activePayrollWorker });
-      title = worker?.name;
+      title = worker ? worker.name || worker._id : undefined;
+      if (worker) {
+        field("startDate", worker.startDate);
+        field("endDate", worker.endDate ?? undefined);
+      }
     } else if (target.scope === "factory") {
       const factory = await factories().findOne({ _id: target.id, revision: target.revision }, { projection: { name: 1 } });
       if (factory && (target.operation === "edit" || !await warehouseProducts().findOne({ factoryId: target.id }, { projection: { _id: 1 } }))) {
