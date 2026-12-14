@@ -26,6 +26,7 @@ export const activePayrollWorker = { deletedAt: { $exists: false } } as const;
 export type PayrollWorker = {
   _id: string;
   name: string;
+  position?: string;
   role?: WorkerRole;
   startDate?: string;
   endDate?: string | null;
@@ -41,7 +42,7 @@ export function payrollWorkers() {
 
 // Older payroll roster entries reference worker accounts for their employment dates.
 export async function payrollWorkerProfile(worker: PayrollWorker) {
-  if (worker.startDate && worker.role) {
+  if (worker.startDate) {
     return { ...worker, role: worker.role, startDate: worker.startDate, endDate: worker.endDate ?? null };
   }
   const account = await findWorker(worker._id);

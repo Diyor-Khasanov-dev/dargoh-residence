@@ -1482,3 +1482,6 @@ input:is([type="date"], [type="file"]) { max-width: 100%; }
 .payroll-workspace [data-attendance="worked"] { background: #e5f4eb; color: #185636; border-color: #a6cfb7; }
 .payroll-workspace [data-attendance="absent"] { background: #fae9e8; color: #882722; border-color: #e5bab7; }
 .payroll-workspace [data-attendance="late"] { background: #fff1cb; color: #6b4600; border-color: #e7bf69; }
+
+.supply-date-range { display: flex; flex-wrap: wrap; gap: .5rem; }
+.supply-date-range input { min-height: var(--tap-size); }

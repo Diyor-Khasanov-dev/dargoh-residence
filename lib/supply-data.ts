@@ -72,13 +72,14 @@ export async function supplierOverview(actor: { _id: string; role: "supplier" })
 }
 
 
-export function findSupply(actor: { _id: string; role: Role }, { order, status, q, seller }: ReturnType<typeof supplyQuery>) {
+export function findSupply(actor: { _id: string; role: Role }, { order, status, q, seller, start, end }: ReturnType<typeof supplyQuery>) {
   const sort: Sort = order === "name" ? { product: 1, date: -1, _id: -1 }
     : order === "seller" ? { from: 1, date: -1, _id: -1 }
       : order === "oldest" ? { date: 1, number: 1, _id: 1 } : { date: -1, number: -1, _id: -1 };
   const search = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : undefined;
   return supplyExpenses().find({
     ...visibleSupply(actor),
+    ...(start || end ? { date: { ...(start ? { $gte: start } : {}), ...(end ? { $lte: end } : {}) } } : {}),
     ...(seller ? { from: exactSeller(seller) } : {}),
     ...(status === "verified" ? { verifiedAt: { $type: "date" } } : status === "unverified" ? { verifiedAt: { $not: { $type: "date" } } } : {}),
     ...(search ? { $or: [{ product: search }, { from: search }] } : {}),
@@ -112,12 +113,12 @@ export async function upsertSupplySeller(supplierId: string, name: string) {
   return seller?.name ?? name;
 }
 
-export function listSupplySellers(supplierId: string) {
+export function listSupplySellers(supplierId?: string) {
   return supplySellers().aggregate<{ _id: string; count: number }>([
-    { $match: { supplierId } },
+    { $match: supplierId ? { supplierId } : {} },
     { $project: { name: 1, count: { $literal: 0 } } },
     { $unionWith: { coll: supplyExpenses().collectionName, pipeline: [
-      { $match: { supplierId, deletedAt: { $exists: false } } },
+      { $match: { ...(supplierId ? { supplierId } : {}), deletedAt: { $exists: false } } },
       { $project: { name: "$from", count: { $literal: 1 } } },
     ] } },
     { $group: { _id: "$name", count: { $sum: "$count" } } },

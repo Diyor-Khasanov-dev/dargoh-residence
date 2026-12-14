@@ -103,6 +103,7 @@ export async function requestApproval(input: ApprovalTarget, reason: unknown): P
       const worker = await payrollWorkers().findOne({ _id: target.id, revision: target.revision, ...activePayrollWorker });
       title = worker ? worker.name || worker._id : undefined;
       if (worker) {
+        field("role", worker.position);
         field("startDate", worker.startDate);
         field("endDate", worker.endDate ?? undefined);
       }

@@ -52,7 +52,7 @@ export default async function WarehousePage({ searchParams }: PageProps<"/dashbo
   const pendingCount = director && !factory && !view ? (await getProducts()).filter(({ threshold }) => threshold === undefined).length : 0;
   const explanations = { products: t.productsExplanation, lowStock: t.lowExplanation, outOfStock: t.outExplanation, minimumPending: t.minimumPendingDescription };
   const columns = ["№", t.productName, t.receipt, t.issue, t.lowThreshold, t.status];
-  const unitColumns = inventoryUnitColumns(locale, showMoney);
+  const unitColumns = inventoryUnitColumns(locale, showMoney, session.role === "warehouseman");
   const money = financeMoney(numberLocale);
   const canAddOpening = canEdit && !view;
 

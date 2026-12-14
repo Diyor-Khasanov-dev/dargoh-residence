@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { amountField, financeMoney, parseAmount, paymentMethods } from "@/lib/finance";
-import { employmentToday, workerRoles, type WorkerRole } from "@/lib/workers";
+import { employmentToday, type WorkerRole } from "@/lib/workers";
 import { messages, type Locale } from "@/lib/messages";
 import { attendanceStates, payrollPaymentKinds, type payrollCalendar } from "@/lib/payroll";
 import { saveRosterWorker } from "./roster-actions";
@@ -113,7 +113,7 @@ export function PayrollRosterForm({ operation, locale, month, worker, newId }: {
   locale: Locale;
   month: string;
   newId?: string;
-  worker?: { _id: string; name: string; revision: number; role?: WorkerRole; startDate?: string; endDate?: string | null };
+  worker?: { _id: string; name: string; revision: number; position?: string; role?: WorkerRole; startDate?: string; endDate?: string | null };
 }) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(saveRosterWorker.bind(null, operation), {});
@@ -126,10 +126,9 @@ export function PayrollRosterForm({ operation, locale, month, worker, newId }: {
     {worker && <input type="hidden" name="revision" value={worker.revision} />}
     {(operation === "add" || operation === "edit") && <>
       <label className="field">{t.fullName}<input name="fullName" defaultValue={worker?.name} maxLength={120} /></label>
-      <label className="field">{t.role}<select name="role" defaultValue={worker?.role ?? ""} required>
-        <option value="" disabled>{t.role}</option>
-        {workerRoles.map(role => <option key={role} value={role}>{t[role]}</option>)}
-      </select></label>
+      <label className="field">{t.role}
+        <input name="position" defaultValue={worker?.position ?? (worker?.role ? t[worker.role] : "")} maxLength={120} required />
+      </label>
       <label className="field">{t.startDate}<input name="startDate" type="date" required value={start}
         onChange={event => setStart(event.target.value)} /></label>
       <label className="worker-checkbox">
