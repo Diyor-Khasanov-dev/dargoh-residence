@@ -16,6 +16,7 @@ export function tableWorkbook(request: Request, filename: string, title: string,
     groups?: readonly { start: number; end: number; label: string }[];
     mergeUngroupedHeaders?: boolean;
     footer?: () => readonly (readonly Cell[])[];
+    footerCellStyle?: (column: number, row: number, rowCount: number) => Partial<ExcelJS.Style>;
   }) {
   const output = new PassThrough();
   const body = Readable.toWeb(output) as ReadableStream<Uint8Array>;
@@ -23,8 +24,8 @@ export function tableWorkbook(request: Request, filename: string, title: string,
   let sheetCount = 0;
   let rowCount = 0;
   const groups = options?.groups ?? [];
-  function styleRow(row: ExcelJS.Row, background: string, heading = false) {
-    for (let column = 1; column <= columns.length; column++) {
+  function styleRow(row: ExcelJS.Row, background: string, heading = false, width = columns.length) {
+    for (let column = 1; column <= width; column++) {
       const cell = row.getCell(column);
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: background } };
       cell.border = borders;
@@ -112,14 +113,16 @@ export function tableWorkbook(request: Request, filename: string, title: string,
         });
       }
       if (!output.destroyed) {
-        for (const values of options?.footer?.() ?? []) {
+        const footer = options?.footer?.() ?? [];
+        for (const [index, values] of footer.entries()) {
           const row = addRow(sheet, values);
           if (values.length) {
-            styleRow(row, "FFFBF1DB");
+            styleRow(row, "FFFBF1DB", false, options?.footerCellStyle ? values.length : columns.length);
             row.height = 30;
-            row.eachCell({ includeEmpty: true }, cell => {
+            row.eachCell({ includeEmpty: true }, (cell, column) => {
               cell.font = { ...cell.font, bold: true };
               cell.alignment = { ...cell.alignment, wrapText: true };
+              Object.assign(cell.style, options?.footerCellStyle?.(column, index, footer.length));
             });
           }
           row.commit();

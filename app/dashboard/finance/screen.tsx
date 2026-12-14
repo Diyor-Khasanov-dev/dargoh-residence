@@ -37,6 +37,10 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const bounds = financePeriodBounds(query.period, today);
   const numberLocale = locale === "uz" ? "uz-Latn-UZ" : "ru-RU";
   const selection = typeof params.entry === "string" && canEdit ? params.entry : null;
+  const initialKind = !treasury && selection === "new-income" ? "income" : !treasury && selection === "new-expense" ? "expense" : undefined;
+  const adding = selection === "new" || Boolean(initialKind);
+  const addTitle = initialKind === "income" ? t.addIncome : initialKind === "expense" ? t.addExpense : t.addEntry;
+  const addTriggerId = treasury ? "finance-trigger-new" : "finance-trigger-new-income";
   const openingOpen = !treasury && account.role === "director" && params.entry === "opening";
   const byDate = Boolean(query.start || query.end);
   const hasDateFilter = byDate || query.period !== "all";
@@ -62,7 +66,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   if (entry?.creditorPayment) redirect(creditorUrl(entry.creditorPayment));
   if (entry?.payrollKey) redirect(closeUrl);
   if (entry?.debtId) redirect(debtUrl(undefined, entry.debtId));
-  if (selection && selection !== "new" && !importOpen && !entry) redirect(closeUrl);
+  if (selection && !adding && !importOpen && !entry) redirect(closeUrl);
   const editTarget = entry ? { scope: "finance" as const, id: entry._id, revision: entry.revision, operation: "edit" as const } : null;
   const deleteTarget = editTarget && { ...editTarget, operation: "delete" as const };
   const [editApproval, deleteApproval] = await Promise.all([
@@ -103,9 +107,16 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           {canImport && <Link id="finance-trigger-import" href={url(query, "import")} scroll={false} className="button-link button-secondary">
               <Upload size={17} aria-hidden="true" /> {t.excelImport}
             </Link>}
-          {canEdit && <Link id="finance-trigger-new" href={url(query, "new")} scroll={false} className="button-link button-primary">
-              <Plus size={17} aria-hidden="true" /> {t.addEntry}
-            </Link>}
+          {canEdit && (treasury ? <Link id="finance-trigger-new" href={url(query, "new")} scroll={false} className="button-link button-primary">
+            <Plus size={17} aria-hidden="true" /> {t.addEntry}
+          </Link> : <>
+            <Link id="finance-trigger-new-income" href={url(query, "new-income")} scroll={false} className="button-link button-primary">
+              <ArrowDownLeft size={17} aria-hidden="true" /> {t.addIncome}
+            </Link>
+            <Link id="finance-trigger-new-expense" href={url(query, "new-expense")} scroll={false} className="button-link button-secondary">
+              <ArrowUpRight size={17} aria-hidden="true" /> {t.addExpense}
+            </Link>
+          </>)}
         </div>
       </header>
       <section className="finance-summary" aria-labelledby="finance-summary-heading">
@@ -250,13 +261,13 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
       </RouteDialog>}
       {importOpen && (
         <RouteDialog title={t.excelImport} closeLabel={t.close} closeUrl={closeUrl} queryParam="entry"
-          triggerId="finance-trigger-import" fallbackTriggerId="finance-trigger-new">
+          triggerId="finance-trigger-import" fallbackTriggerId={addTriggerId}>
           <ExcelImport locale={locale} />
         </RouteDialog>
       )}
-      {(selection === "new" || entry) && (
-        <RouteDialog key={selection} title={entry ? t.editEntry : t.addEntry} closeLabel={t.close} closeUrl={closeUrl}
-          queryParam="entry" triggerId={`finance-trigger-${selection}`} fallbackTriggerId="finance-trigger-new">
+      {(adding || entry) && (
+        <RouteDialog key={selection} title={entry ? t.editEntry : addTitle} closeLabel={t.close} closeUrl={closeUrl}
+          queryParam="entry" triggerId={`finance-trigger-${selection}`} fallbackTriggerId={addTriggerId}>
           {entry && editTarget && deleteTarget ? (
             <>
               <ApprovalGate key={`edit-${entry.revision}`} status={editApproval} target={editTarget} locale={locale}>
@@ -266,7 +277,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
                 <EntryDelete locale={locale} entry={entry} query={query} />
               </ApprovalGate>
             </>
-          ) : <EntryForm locale={locale} id={randomUUID()} transferOnly={transferOnly} closeUrl={closeUrl} query={query} today={today} />}
+          ) : <EntryForm locale={locale} id={randomUUID()} initialKind={initialKind} transferOnly={transferOnly} closeUrl={closeUrl} query={query} today={today} />}
         </RouteDialog>
       )}
     </section>

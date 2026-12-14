@@ -38,6 +38,8 @@ function ledgerHeaders(locale: Locale, legacy = false) {
 export function financeWorkbook(request: Request, entries: AsyncIterable<FinanceLedgerEntry> | null, locale: Locale, accountBalance?: { totals: FinanceTotals; opening: OpeningBalances; transferOnly?: boolean; treasury?: boolean }) {
   const t = messages[locale];
   const methods = accountBalance?.transferOnly ? ["transfer"] as const : paymentMethods;
+  const moliya = Boolean(entries && !accountBalance?.treasury && !accountBalance?.transferOnly);
+  const footerKeys = moliya ? [...methods, "totalLabel"] as const : ["totalLabel", ...methods] as const;
   const combinedMethods = accountBalance?.transferOnly ? ["transfer"] as const : kassaMethods;
   const totals = new Map(["totalLabel", ...methods].map(key => [key, {
     income: BigInt(0), expense: BigInt(0), missingIncome: false, missingExpense: false,
@@ -45,7 +47,7 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
   const columns = (entries ? ledgerHeaders(locale) : localizedHeaders(locale, t.usdRate, true))
     .map((header, index) => ({
       header,
-      width: entries ? (index === 0 ? 8 : index === 1 ? 36 : 22) : index === 0 ? 36 : 22,
+      width: entries ? (index === 0 ? moliya ? 14 : 8 : index === 1 ? 36 : 22) : index === 0 ? 36 : 22,
     }));
   async function* rows() {
     if (!entries) return;
@@ -65,17 +67,25 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
     }
   }
   return tableWorkbook(request, entries ? accountBalance?.treasury ? "dargoh-bank" : "dargoh-finance" : "dargoh-finance-template", accountBalance?.treasury ? t.bank : t.finance, columns, rows(), {
-    footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale), `${t.financeKassa} (UZS)`], ...(["totalLabel", ...methods] as const).map(key => {
+    footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale), `${t.financeKassa} (UZS)`], ...footerKeys.map(key => {
       const total = totals.get(key)!;
       const balance = total.missingIncome || total.missingExpense ? null : total.income - total.expense;
       const kassa = accountBalance
         ? financeSummary(accountBalance.totals, "balance", key === "totalLabel" ? combinedMethods : [key], accountBalance.opening)
         : balance;
-      return [key === "totalLabel" && !accountBalance?.transferOnly ? t.financeCashAndBank : t[key],
+      const label = key === "totalLabel" && moliya ? t.totalLabel.toUpperCase()
+        : key === "totalLabel" && !accountBalance?.transferOnly ? t.financeCashAndBank : t[key];
+      return [label,
         total.missingIncome ? "—" : excelMoney(total.income, "UZS"),
         total.missingExpense ? "—" : excelMoney(total.expense, "UZS"),
         balance === null ? "—" : excelMoney(balance, "UZS"), kassa === null ? "—" : excelMoney(kassa, "UZS")];
     })] : [],
+    footerCellStyle: moliya ? (column, row, rowCount) => ({
+      fill: { type: "pattern", pattern: "solid", fgColor: {
+        argb: column === 5 ? "FFFFFF00" : row === 1 || column === 1 ? "FFFBF1DB" : "FFFFFFFF",
+      } },
+      ...(row === rowCount - 1 ? { font: { name: "Calibri", size: 11, bold: true, color: { argb: "FFFF0000" } } } : {}),
+    }) : undefined,
   });
 }
 
@@ -97,7 +107,7 @@ export async function readWorkbook(bytes: Buffer) {
 
   let lastDataRow = sheet.rowCount;
   if (ledgerFormats.includes(columns)) {
-    for (const keys of [["totalLabel", ...paymentMethods], ["totalLabel", "transfer"]] as const) {
+    for (const keys of [[...paymentMethods, "totalLabel"], ["totalLabel", ...paymentMethods], ["totalLabel", "transfer"]] as const) {
       const footerStart = sheet.rowCount - keys.length;
       if (footerStart < 3 || sheet.getRow(footerStart - 1).actualCellCount !== 0) continue;
       const hasFooter = (["ru", "uz"] as const).some(locale => {
@@ -105,7 +115,7 @@ export async function readWorkbook(bytes: Buffer) {
         return [t.paymentMethod, ...totalHeaders(locale)].every((label, index) => sheet.getRow(footerStart).getCell(index + 1).value === label)
           && keys.every((key, index) => {
             const value = sheet.getRow(footerStart + index + 1).getCell(1).value;
-            return value === t[key] || (key === "totalLabel" && value === t.financeCashAndBank) ||
+            return value === t[key] || (key === "totalLabel" && (value === t.financeCashAndBank || value === t.totalLabel.toUpperCase())) ||
               (key === "transfer" && value === previousTransferLabels[locale]);
           });
       });
