@@ -40,7 +40,7 @@ export async function GET(request: Request) {
   const view = warehouseView(actor.role, params.get("view"));
   const order = tableOrder(warehouseOrders, params.get("order"));
   const entries = warehouseRows(products, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", view, order);
-  const unitColumns = inventoryUnitColumns(locale, showMoney);
+  const unitColumns = inventoryUnitColumns(locale, showMoney, actor.role === "warehouseman");
   return tableWorkbook(request, "dargoh-warehouse", t.warehouse, [
     { header: "№", width: 8 }, { header: t.productName, width: 36 },
     ...[t.receipt, t.issue, t.balance].map(header => ({ header, width: 18 })),

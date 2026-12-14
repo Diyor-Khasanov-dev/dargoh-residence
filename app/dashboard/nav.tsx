@@ -63,6 +63,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
   const permissionCount = useBadgeCount(role !== "director" ? "/api/permission-count" : undefined, supplierPermissionReadEvent, initialPermissions);
   const lowStockCount = useBadgeCount(role === "warehouseman" ? "/api/warehouse-stock-count?status=lowStock" : undefined);
   const outOfStockCount = useBadgeCount(role === "warehouseman" ? "/api/warehouse-stock-count?status=outOfStock" : undefined);
+  const pendingRequestsCount = useBadgeCount(role === "director" ? "/api/dashboard-count?kind=requests" : undefined);
   const receiptCount = useBadgeCount(role === "warehouseman" ? "/api/dashboard-count?kind=receipts" : undefined);
   const paymentCount = useBadgeCount(canViewFinance(role) || role === "treasurer" ? "/api/dashboard-count?kind=payments" : undefined);
   const links = destinations.filter(({ href, label }) => {
@@ -116,6 +117,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
               aria-current={currentDestination?.href === href ? "page" : undefined}
               aria-describedby={label === "approvals" ? badgeId : label === "notifications" && notificationCount > 0 ? unreadId
                 : label === "supply" && (supplyRequestCount || receiptCount) > 0 ? supplyRequestId
+                  : label === "requests" && pendingRequestsCount > 0 ? `${id}-pending-requests`
                   : label === "futurePayments" && paymentCount > 0 ? `${id}-planned-count`
                   : label === "lowStockProducts" && lowStockCount ? `${id}-low-stock`
                   : label === "outOfStockProducts" && outOfStockCount ? `${id}-out-of-stock`
@@ -128,6 +130,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
                 {label === "futurePayments" && <CountBadge id={`${id}-planned-count`} label={t.futurePayments} count={paymentCount} />}
                 {label === "lowStockProducts" && <CountBadge id={`${id}-low-stock`} label={t.lowStockProducts} count={lowStockCount} />}
                 {label === "outOfStockProducts" && <CountBadge id={`${id}-out-of-stock`} label={t.outOfStockProducts} count={outOfStockCount} />}
+                {label === "requests" && <CountBadge id={`${id}-pending-requests`} label={t.requests} count={pendingRequestsCount} exact />}
                 {label === "approvals" && <ApprovalBadge id={badgeId} label={t.approvalPending} />}
               </span>
               <span className="sidebar-label">{t[label]}</span>

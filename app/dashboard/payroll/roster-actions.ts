@@ -11,7 +11,7 @@ import { payrollPath } from "@/lib/payroll";
 import { activePayrollWorker, payrollWorkers } from "@/lib/payroll-data";
 import { tableUrl } from "@/lib/table-query";
 import { isWarehouseId } from "@/lib/warehouse";
-import { isEmploymentDate, isWorkerId, isWorkerRole, type WorkerRole } from "@/lib/workers";
+import { isEmploymentDate, isWorkerId } from "@/lib/workers";
 
 type State = { error?: MessageKey };
 
@@ -22,18 +22,19 @@ export async function saveRosterWorker(operation: "add" | "edit" | "delete" | "b
   const records = payrollWorkers();
   const rawName = form.get("fullName");
   const name = typeof rawName === "string" ? rawName.trim().replace(/\s+/gu, " ") : "";
-  const role = form.get("role");
+  const rawPosition = form.get("position");
+  const position = typeof rawPosition === "string" ? rawPosition.trim().replace(/\s+/gu, " ") : "";
   const startDate = form.get("startDate");
   const endDate = form.get("ongoing") === "on" ? null : form.get("endDate");
-  let profile: { name: string; role: WorkerRole; startDate: string; endDate: string | null } | undefined;
+  let profile: { name: string; position: string; startDate: string; endDate: string | null } | undefined;
   if (operation === "add" || operation === "edit") {
     if (name.length > 120) return { error: "invalidName" };
-    if (!isWorkerRole(role)) return { error: "checkFields" };
+    if (!position || position.length > 120) return { error: "checkFields" };
     if (typeof startDate !== "string" || !isEmploymentDate(startDate) ||
         (endDate !== null && (typeof endDate !== "string" || !isEmploymentDate(endDate) || endDate < startDate))) {
       return { error: "invalidDates" };
     }
-    profile = { name, role, startDate, endDate };
+    profile = { name, position, startDate, endDate };
   }
   try {
     if (operation === "add" && profile) {

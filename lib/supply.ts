@@ -1,3 +1,4 @@
+import { isEmploymentDate } from "./workers";
 import { tableOrder } from "./table-query";
 import { financeMoney, type Currency } from "./finance";
 import type { MovementTransport } from "./warehouse";
@@ -73,10 +74,12 @@ export function supplyMoney(value: bigint, locale: string, currency: Currency = 
 export const supplyOrders = ["newest", "oldest", "name", "seller"] as const;
 export const supplyStatuses = ["verified", "unverified"] as const;
 
-export function supplyQuery(params: { q?: unknown; order?: unknown; status?: unknown; seller?: unknown }) {
+export function supplyQuery(params: { q?: unknown; order?: unknown; status?: unknown; seller?: unknown; start?: unknown; end?: unknown }) {
   const q = typeof params.q === "string" ? params.q.slice(0, 120).replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
   const seller = typeof params.seller === "string" ? params.seller.slice(0, 120).trim() : "";
-  return { q: q || undefined, seller: seller || undefined, order: tableOrder(supplyOrders, params.order), status: tableOrder(supplyStatuses, params.status) };
+  const start = typeof params.start === "string" && isEmploymentDate(params.start) ? params.start : undefined;
+  const end = typeof params.end === "string" && isEmploymentDate(params.end) ? params.end : undefined;
+  return { start, end, q: q || undefined, seller: seller || undefined, order: tableOrder(supplyOrders, params.order), status: tableOrder(supplyStatuses, params.status) };
 }
 
 export function supplyMeasurements(entry: Pick<SupplyExpense, "quantity" | "unit" | "conversionUnit" | "factor">) {

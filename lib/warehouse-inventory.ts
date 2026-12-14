@@ -5,12 +5,12 @@ import { units, unitScale } from "./quantity";
 import { supplyAmount } from "./supply";
 import type { WarehouseInventoryRow } from "./warehouse-data";
 
-export function inventoryUnitColumns(locale: Locale, showMoney: boolean) {
+export function inventoryUnitColumns(locale: Locale, showMoney: boolean, available = false) {
   const t = messages[locale];
   return units.map(unit => ({
     unit,
     headers: [
-      t.excelTotalUnit.replace("{unit}", t[unit]),
+      (available ? t.inventoryAvailableUnit : t.excelTotalUnit).replace("{unit}", t[unit]),
       ...(showMoney ? (["UZS", "USD"] as const).map(currency =>
         t.excelUnitPrice.replace("{unit}", t[unit]).replace("{currency}", currency)) : []),
     ],
