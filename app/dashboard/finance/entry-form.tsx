@@ -36,13 +36,13 @@ function QueryFields({ query }: { query: FinanceQuery }) {
   );
 }
 
-export function EntryForm({ locale, id, entry, query, closeUrl, today, transferOnly = false }: {
-  locale: Locale; id: string; entry?: FinanceEntry; query: FinanceQuery; closeUrl: string; today: string; transferOnly?: boolean;
+export function EntryForm({ locale, id, entry, query, closeUrl, today, transferOnly = false, initialKind }: {
+  locale: Locale; id: string; entry?: FinanceEntry; query: FinanceQuery; closeUrl: string; today: string; transferOnly?: boolean; initialKind?: "income" | "expense";
 }) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(saveEntry, {});
   const [entryId] = useState(id);
-  const [kind, setKind] = useState<string>(entry?.kind ?? query.kind ?? "income");
+  const [kind, setKind] = useState<string>(entry?.kind ?? initialKind ?? query.kind ?? "income");
   const [method, setMethod] = useState<string>(entry?.method ?? query.method ?? "cash");
   const [counterparty, setCounterparty] = useState(entry?.counterparty ?? "");
   const [name, setName] = useState(entry?.name ?? "");
