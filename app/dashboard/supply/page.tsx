@@ -43,34 +43,37 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const canVerify = actor.role === "warehouseman";
   const selection = typeof params.operation === "string" ? params.operation : undefined;
   const showingTotals = selection === "totals";
-  const adding = canEdit && selection === "new";
-  const importing = canEdit && selection === "import";
-  const managing = canEdit && selection?.startsWith("manage-");
-  const selectedId = managing ? selection?.slice(7) : selection;
+  const wantsAdd = canEdit && selection === "new";
+  const wantsManage = canEdit && selection?.startsWith("manage-");
+  const selectedId = wantsManage ? selection?.slice(7) : selection;
   const page = tablePage(params.page);
   const context = supplyQuery(params);
   const { q, order, status, seller } = context;
   const view = canEdit && !seller ? "all" : undefined;
   const requestedPurchase = typeof params.request === "string" && isWarehouseId(params.request) ? params.request : undefined;
-  const directory = canEdit && !seller && (adding || selection === "seller-new" || (!selection && params.view !== "all" && !q && !order && !status));
-  if (directory) return <SupplySellerDirectory supplierId={actor._id} locale={locale} page={page} adding={selection === "seller-new"} request={requestedPurchase} />;
-  if (canEdit && seller && !await findSupplySeller(actor._id, seller)) redirect(supplyPath);
+  const directory = canEdit && !seller && (wantsAdd || selection === "seller-new" || (!selection && params.view === "sellers"));
+  if (directory) return <SupplySellerDirectory supplierId={actor._id} locale={locale} page={page} adding={selection === "seller-new"} purchasing={wantsAdd} request={requestedPurchase} />;
+  const ownSeller = canEdit && seller ? await findSupplySeller(actor._id, seller) : undefined;
+  const adding = wantsAdd && Boolean(ownSeller);
+  const importing = Boolean(ownSeller) && selection === "import";
   const url = (page: number, selection?: string) => tableUrl(supplyPath, { ...context, view, page, operation: selection });
   const filter = visibleSupply(actor);
   const records = supplyExpenses();
   const [entries, selected, approvedRequests, pendingReceipts] = await Promise.all([
     findSupply(actor, context).skip((page - 1) * pageSize).limit(pageSize + 1).toArray(),
     selectedId && isWarehouseId(selectedId) ? records.findOne({ _id: selectedId, ...filter }) : null,
-    canEdit && seller ? listApprovedOpenRequests(5) : [],
+    canEdit && (!seller || ownSeller) ? listApprovedOpenRequests(5) : [],
     canVerify ? countPendingReceipts(actor._id) : 0,
   ]);
-  if (canEdit && selected && !seller) redirect(tableUrl(supplyPath, { ...context, seller: selected.from, operation: selection }));
-  if (canEdit && selected && seller?.toLowerCase() !== selected.from.toLowerCase()) redirect(url(page));
+  if (seller && selected && seller.toLowerCase() !== selected.from.toLowerCase()) redirect(url(page));
   const closeUrl = url(page);
   const requestId = adding && typeof params.request === "string" ? params.request : undefined;
   const request = requestId && isWarehouseId(requestId) ? await findRequest(requestId, actor.role) : null;
   if (requestId && (!request || request.supplyId)) redirect(closeUrl);
   if (selection && !adding && !importing && !showingTotals && !selected) redirect(closeUrl);
+  const ownsSelected = canEdit && selected?.supplierId === actor._id;
+  if (wantsManage && !ownsSelected) redirect(selected ? url(page, selected._id) : closeUrl);
+  const managing = wantsManage && ownsSelected;
   const editTarget = selected && managing ? { scope: "supply" as const, id: selected._id, revision: selected.revision, operation: "edit" as const } : null;
   const deleteTarget = editTarget && { ...editTarget, operation: "delete" as const };
   const [editApproval, deleteApproval, warehousemen] = await Promise.all([
@@ -126,12 +129,12 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   return (
     <section aria-labelledby="supply-heading">
       <header className="dashboard-heading workers-heading">
-        <div>{canEdit && <Link className="text-link" href={supplyPath}>{t.paymentSellers}</Link>}<h1 id="supply-heading" tabIndex={-1}>{canEdit && seller ? seller : t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
+        <div>{canEdit && <Link className="text-link" href={tableUrl(supplyPath, { view: "sellers" })}>{t.paymentSellers}</Link>}<h1 id="supply-heading" tabIndex={-1}>{canEdit && seller ? seller : t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
         <div className="finance-toolbar"><Link id="supply-totals" href={url(page, "totals")} scroll={false}
           className="button-link button-secondary">{t.supplyReportTotals}</Link>
         <ExcelLink href={tableUrl(`${supplyPath}/excel`, context)} label={t.excelExport} />
-        {canEdit && seller && <Link id="supply-import" href={url(page, "import")} scroll={false} className="button-link button-secondary">{t.excelImport}</Link>}
-        {canEdit && seller && <Link id="supply-new" href={url(page, "new")} scroll={false} className="button-link button-primary">
+        {ownSeller && <Link id="supply-import" href={url(page, "import")} scroll={false} className="button-link button-secondary">{t.excelImport}</Link>}
+        {canEdit && (ownSeller || !seller) && <Link id="supply-new" href={url(page, "new")} scroll={false} className="button-link button-primary">
           <Plus size={17} aria-hidden="true" /> {t.supplyAdd}
         </Link>}
         </div>
@@ -281,7 +284,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
               <InvoiceViewer id={selected._id} revision={selected.revision} number={selected.number} locale={locale} />
             </div>}
             {verification(selected)}
-            {canEdit && <div className="account-actions">
+            {ownsSelected && <div className="account-actions">
               <Link href={url(page, `manage-${selected._id}`)} replace scroll={false} className="button-link button-secondary">{t.supplyManage}</Link>
             </div>}
           </> : adding && <SupplyForm id={randomUUID()} request={request ?? undefined} locale={locale} today={employmentToday()} page={page} query={context} closeUrl={closeUrl} recipients={recipients} />}
@@ -291,15 +294,15 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   );
 }
 
-async function SupplySellerDirectory({ supplierId, locale, page, adding, request }: {
-  supplierId: string; locale: Awaited<ReturnType<typeof getLocale>>; page: number; adding: boolean; request?: string;
+async function SupplySellerDirectory({ supplierId, locale, page, adding, purchasing, request }: {
+  supplierId: string; locale: Awaited<ReturnType<typeof getLocale>>; page: number; adding: boolean; purchasing: boolean; request?: string;
 }) {
   const t = messages[locale];
   const [sellers, requests] = await Promise.all([
     listSupplySellers(supplierId).skip((page - 1) * pageSize).limit(pageSize + 1).toArray(),
     request ? [] : listApprovedOpenRequests(5),
   ]);
-  const directory = (page: number, operation?: string) => tableUrl(supplyPath, { page, operation: operation ?? (request ? "new" : undefined), request });
+  const directory = (page: number, operation?: string) => tableUrl(supplyPath, { page, view: "sellers", operation: operation ?? (purchasing || request ? "new" : undefined), request });
   return <section aria-labelledby="supply-heading">
     <header className="dashboard-heading workers-heading">
       <div><h1 id="supply-heading" tabIndex={-1}>{t.supply}</h1><p className="intro">{request ? t.supplyChooseSeller : t.paymentSellers}</p></div>
@@ -322,7 +325,7 @@ async function SupplySellerDirectory({ supplierId, locale, page, adding, request
       <table className="records-table">
         <thead><tr><th scope="col">{t.paymentSeller}</th><th scope="col">{t.supplyReportRows}</th></tr></thead>
         <tbody>{sellers.slice(0, pageSize).map(({ _id: seller, count }) => <tr key={seller}>
-          <th scope="row"><Link className="worker-name-link" href={tableUrl(supplyPath, { seller, ...(request ? { operation: "new", request } : {}) })}>{seller}</Link></th>
+          <th scope="row"><Link className="worker-name-link" href={tableUrl(supplyPath, { seller, ...(purchasing || request ? { operation: "new", request } : {}) })}>{seller}</Link></th>
           <td><span className="record-mobile-label">{t.supplyReportRows}</span>{count}</td>
         </tr>)}</tbody>
       </table>

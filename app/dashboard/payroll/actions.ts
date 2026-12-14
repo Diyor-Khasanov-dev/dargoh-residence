@@ -10,9 +10,8 @@ import { financeEntries, requireLedger } from "@/lib/finance-data";
 import { messages, type MessageKey } from "@/lib/messages";
 import { completeMutation } from "@/lib/mutation-result";
 import { attendanceStates, payrollAmounts, payrollCalendar, payrollPath, payrollPaymentKinds, validPayrollMonth, type Attendance } from "@/lib/payroll";
-import { activePayrollWorker, effectiveAttendance, payrollKey, payrollLedger, payrollRecords, payrollWorkers } from "@/lib/payroll-data";
+import { activePayrollWorker, effectiveAttendance, payrollKey, payrollLedger, payrollRecords, payrollWorkerProfile, payrollWorkers } from "@/lib/payroll-data";
 import { isWarehouseId } from "@/lib/warehouse";
-import { findWorker } from "@/lib/worker-data";
 import { employmentToday, isWorkerId } from "@/lib/workers";
 import { tableUrl } from "@/lib/table-query";
 
@@ -36,7 +35,8 @@ export async function savePayroll(operation: "settings" | "attendance", _state: 
   const today = employmentToday();
   const revisionInput = value(form, "revision");
   if (!isWorkerId(workerId) || !validPayrollMonth(month) || month > today.slice(0, 7) || !/^\d{1,10}$/.test(revisionInput)) return { error: "checkFields" };
-  const worker = await findWorker(workerId);
+  const roster = await payrollWorkers().findOne({ _id: workerId, ...activePayrollWorker });
+  const worker = roster ? await payrollWorkerProfile(roster) : null;
   if (!worker) return { error: "checkFields" };
 
   const _id = payrollKey(workerId, month);
@@ -68,7 +68,7 @@ export async function savePayroll(operation: "settings" | "attendance", _state: 
   } else return { error: "checkFields" };
   try {
     const saved = await databaseTransaction(async session => {
-      const enrolled = await payrollWorkers().updateOne({ _id: workerId, ...activePayrollWorker, blocked: { $ne: true } },
+      const enrolled = await payrollWorkers().updateOne({ _id: workerId, revision: worker.revision, ...activePayrollWorker, blocked: { $ne: true } },
         { $inc: { activityVersion: 1 } }, { session });
       if (!enrolled.matchedCount) return false;
       const result = await records.updateOne(target, {
@@ -97,7 +97,8 @@ export async function payPayroll(locale: "ru" | "uz", _state: State, form: FormD
   const amount = parseAmount(value(form, "amount"));
   if (!isWorkerId(workerId) || !validPayrollMonth(month) || month > today.slice(0, 7) || !isWarehouseId(id) ||
       !kind || !method || !amount || (actor.role === "treasurer" && method !== "transfer")) return { error: "checkFields" };
-  const worker = await findWorker(workerId);
+  const roster = await payrollWorkers().findOne({ _id: workerId, ...activePayrollWorker });
+  const worker = roster ? await payrollWorkerProfile(roster) : null;
   if (!worker) return { error: "checkFields" };
   const key = payrollKey(workerId, month);
   const financeAmount = Decimal128.fromString(amount.toString());
@@ -114,7 +115,7 @@ export async function payPayroll(locale: "ru" | "uz", _state: State, form: FormD
       const history = await payrollLedger(key, false, session).toArray();
       const paid = history.reduce((sum, item) => sum + BigInt(item.amount.toString()), BigInt(0));
       if (paid + amount > (kind === "advance" ? monthly : earned)) return false;
-      const enrolled = await payrollWorkers().findOneAndUpdate({ _id: workerId, ...activePayrollWorker, blocked: { $ne: true } },
+      const enrolled = await payrollWorkers().findOneAndUpdate({ _id: workerId, revision: worker.revision, ...activePayrollWorker, blocked: { $ne: true } },
         { $inc: { activityVersion: 1 } }, { session });
       if (!enrolled) return false;
       const updated = await payrollRecords().updateOne({ _id: key, revision: payroll.revision }, {
@@ -122,9 +123,10 @@ export async function payPayroll(locale: "ru" | "uz", _state: State, form: FormD
       }, { session });
       if (!updated.matchedCount) return false;
       const t = messages[locale] ?? messages.uz;
-      const name = `${kind === "advance" ? t.payrollAdvance : t.payrollSalary} · ${enrolled.name} · ${month}`;
+      const workerName = enrolled.name || `${t.payrollUnnamed} · ${workerId.slice(0, 8)}`;
+      const name = `${kind === "advance" ? t.payrollAdvance : t.payrollSalary} · ${workerName} · ${month}`;
       const now = new Date();
-      await financeEntries().insertOne({ ...paymentIdentity, name, counterparty: enrolled.name,
+      await financeEntries().insertOne({ ...paymentIdentity, name, counterparty: workerName,
         kind: "expense", currency: "UZS", date: today, revision: 0, createdAt: now, updatedAt: now, updatedBy: actor._id,
       }, { session });
       await recordActivity(actor, { area: "finance", change: "activityCreated", title: name }, session);

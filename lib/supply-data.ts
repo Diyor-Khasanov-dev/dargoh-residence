@@ -16,7 +16,6 @@ export function supplyExpenses() {
 export function visibleSupply(actor: { _id: string; role: Role }) {
   return {
     deletedAt: { $exists: false },
-    ...(actor.role === "supplier" ? { supplierId: actor._id } : {}),
     ...(actor.role === "warehouseman" ? { recipientId: actor._id } : {}),
   };
 }

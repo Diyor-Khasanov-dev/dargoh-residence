@@ -197,7 +197,7 @@ export const reads: readonly Endpoint[] = [
       const page = pageNumber(query);
       return pageOf(await cursorPage(findRequests(account.role, tableOrder(requestOrders, query.order)), page), page);
     }, "?order=newest&page=1"),
-  read("supply", staff, "Read visible supplies. Prices, totals, payments, and invoice URLs are available to financial viewers. Scope is own supplies for suppliers and assigned supplies for warehousemen. Search seller or product with q. Filter by status or order. Pass id for one supply.",
+  read("supply", staff, "Read visible supplies. Prices, totals, payments, and invoice URLs are available to financial viewers. Suppliers can read all supplies, and warehousemen can read their assigned supplies. Search seller or product with q. Filter by status or order. Pass id for one supply.",
     async ({ query, account }) => {
       const page = pageNumber(query);
       const items = query.id ? [nonNull(await supplyExpenses().findOne({ ...visibleSupply(account), _id: recordId(query) }))]

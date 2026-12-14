@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { amountField, financeMoney, parseAmount, paymentMethods } from "@/lib/finance";
+import { employmentToday, workerRoles, type WorkerRole } from "@/lib/workers";
 import { messages, type Locale } from "@/lib/messages";
 import { attendanceStates, payrollPaymentKinds, type payrollCalendar } from "@/lib/payroll";
 import { saveRosterWorker } from "./roster-actions";
@@ -107,33 +108,40 @@ export function PayrollPayment({ context, paymentId, transferOnly, advanceAllowe
   </form>;
 }
 
-export function PayrollRosterForm({ operation, locale, month, worker, options }: {
+export function PayrollRosterForm({ operation, locale, month, worker, newId }: {
   operation: "add" | "edit" | "delete" | "block" | "unblock";
   locale: Locale;
   month: string;
-  worker?: { _id: string; name: string; revision: number };
-  options?: { _id: string; fullName: string }[];
+  newId?: string;
+  worker?: { _id: string; name: string; revision: number; role?: WorkerRole; startDate?: string; endDate?: string | null };
 }) {
   const t = messages[locale];
   const [state, action, pending] = useActionState(saveRosterWorker.bind(null, operation), {});
+  const [start, setStart] = useState(worker?.startDate ?? employmentToday());
+  const [ongoing, setOngoing] = useState(!worker?.endDate);
   const label = { add: t.payrollEnroll, edit: t.save, delete: t.payrollRemove, block: t.payrollBlock, unblock: t.payrollUnblock }[operation];
   return <form action={action} className="finance-card payroll-form">
     <input type="hidden" name="month" value={month} />
-    {worker && <>
-      <input type="hidden" name="worker" value={worker._id} />
-      <input type="hidden" name="revision" value={worker.revision} />
+    <input type="hidden" name="worker" value={worker?._id ?? newId} />
+    {worker && <input type="hidden" name="revision" value={worker.revision} />}
+    {(operation === "add" || operation === "edit") && <>
+      <label className="field">{t.fullName}<input name="fullName" defaultValue={worker?.name} maxLength={120} /></label>
+      <label className="field">{t.role}<select name="role" defaultValue={worker?.role ?? ""} required>
+        <option value="" disabled>{t.role}</option>
+        {workerRoles.map(role => <option key={role} value={role}>{t[role]}</option>)}
+      </select></label>
+      <label className="field">{t.startDate}<input name="startDate" type="date" required value={start}
+        onChange={event => setStart(event.target.value)} /></label>
+      <label className="worker-checkbox">
+        <input name="ongoing" type="checkbox" checked={ongoing} onChange={event => setOngoing(event.target.checked)} />{t.ongoing}
+      </label>
+      {!ongoing && <label className="field">{t.endDate}
+        <input name="endDate" type="date" required min={start} defaultValue={worker?.endDate ?? ""} />
+      </label>}
     </>}
-    {operation === "add" && <label className="field">{t.fullName}
-      <select name="worker" required defaultValue=""><option value="" disabled>{t.payrollChooseWorker}</option>
-        {options?.map(item => <option key={item._id} value={item._id}>{item.fullName}</option>)}
-      </select>
-    </label>}
-    {operation === "edit" && <label className="field">{t.fullName}
-      <input name="name" defaultValue={worker?.name} minLength={2} maxLength={120} required />
-    </label>}
     {operation === "delete" && <p className="field-help">{t.payrollRemovePrompt}</p>}
     <PayrollError error={state.error} locale={locale} />
     <button type="submit" className={operation === "delete" || operation === "block" ? "button-secondary button-danger" : "button-primary"}
-      disabled={pending || (operation === "add" && !options?.length)}>{pending ? t.saving : label}</button>
+      disabled={pending}>{pending ? t.saving : label}</button>
   </form>;
 }
