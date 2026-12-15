@@ -39,6 +39,10 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
     worker && !director ? payrollLedger(key, transferOnly).toArray() : [],
     target ? approvalStatus(actor._id, target) : undefined,
   ]);
+  const displayedWorkers = await Promise.all(workers.slice(0, size).map(async item => {
+    if (item.position || item.role) return item;
+    return await payrollWorkerProfile(item) ?? item;
+  }));
   const workerName = (item: { name: string; _id: string }) => item.name || `${t.payrollUnnamed} · ${item._id.slice(0, 8)}`;
   const money = financeMoney(locale === "uz" ? "uz-Latn-UZ" : "ru-RU");
   const calendar = worker ? payrollCalendar(month, worker, effectiveAttendance(payroll)) : null;
@@ -100,9 +104,10 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
       </div>}
     </div> : <>
       {workers.length ? <div className="records-table-wrap"><table className="records-table">
-        <thead><tr><th>{t.fullName}</th><th>{t.status}</th></tr></thead>
-        <tbody>{workers.slice(0, size).map(worker => <tr key={worker._id}>
+        <thead><tr><th>{t.fullName}</th><th>{t.role}</th><th>{t.status}</th></tr></thead>
+        <tbody>{displayedWorkers.map(worker => <tr key={worker._id}>
           <th scope="row"><Link className="text-link" href={url(page, worker._id)}>{workerName(worker)}</Link></th>
+          <td>{worker.position || (worker.role ? t[worker.role] : "—")}</td>
           <td>{worker.blocked ? t.blocked : t.active}</td>
         </tr>)}</tbody>
       </table></div> : <p className="workers-empty">{t.payrollEmpty}</p>}

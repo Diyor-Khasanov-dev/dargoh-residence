@@ -1,6 +1,6 @@
 import { FilterPanel } from "@/app/ui/table-controls";
 import { randomUUID } from "node:crypto";
-import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, Download, Landmark, Plus, Upload, WalletCards } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, Download, Landmark, Upload, WalletCards } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ApprovalGate } from "../approvals/approval-gate";
@@ -37,10 +37,10 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const bounds = financePeriodBounds(query.period, today);
   const numberLocale = locale === "uz" ? "uz-Latn-UZ" : "ru-RU";
   const selection = typeof params.entry === "string" && canEdit ? params.entry : null;
-  const initialKind = !treasury && selection === "new-income" ? "income" : !treasury && selection === "new-expense" ? "expense" : undefined;
+  const initialKind = selection === "new-income" ? "income" : selection === "new-expense" ? "expense" : undefined;
   const adding = selection === "new" || Boolean(initialKind);
   const addTitle = initialKind === "income" ? t.addIncome : initialKind === "expense" ? t.addExpense : t.addEntry;
-  const addTriggerId = treasury ? "finance-trigger-new" : "finance-trigger-new-income";
+  const addTriggerId = "finance-trigger-new-income";
   const openingOpen = !treasury && account.role === "director" && params.entry === "opening";
   const byDate = Boolean(query.start || query.end);
   const hasDateFilter = byDate || query.period !== "all";
@@ -107,16 +107,14 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           {canImport && <Link id="finance-trigger-import" href={url(query, "import")} scroll={false} className="button-link button-secondary">
               <Upload size={17} aria-hidden="true" /> {t.excelImport}
             </Link>}
-          {canEdit && (treasury ? <Link id="finance-trigger-new" href={url(query, "new")} scroll={false} className="button-link button-primary">
-            <Plus size={17} aria-hidden="true" /> {t.addEntry}
-          </Link> : <>
+          {canEdit && <>
             <Link id="finance-trigger-new-income" href={url(query, "new-income")} scroll={false} className="button-link button-primary">
               <ArrowDownLeft size={17} aria-hidden="true" /> {t.addIncome}
             </Link>
             <Link id="finance-trigger-new-expense" href={url(query, "new-expense")} scroll={false} className="button-link button-secondary">
               <ArrowUpRight size={17} aria-hidden="true" /> {t.addExpense}
             </Link>
-          </>)}
+          </>}
         </div>
       </header>
       <section className="finance-summary" aria-labelledby="finance-summary-heading">

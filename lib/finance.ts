@@ -168,8 +168,16 @@ export function parseOperationAmount(form: FormData, amountName = "amount") {
 }
 
 export function parsePaymentComment(method: PaymentMethod | undefined, raw: FormDataEntryValue | null) {
-  if (method !== "other" || raw === null) return "";
-  return typeof raw === "string" && raw.trim().length <= 240 ? raw.trim() : null;
+  return method === "other" ? parseOptionalPaymentComment(raw) : "";
+}
+
+export const paymentCommentLimit = 240;
+
+export function parseOptionalPaymentComment(raw: FormDataEntryValue | null) {
+  if (raw === null) return "";
+  if (typeof raw !== "string") return null;
+  const comment = raw.trim();
+  return comment.length <= paymentCommentLimit ? comment : null;
 }
 
 export function parseSplitAmounts(form: FormData) {

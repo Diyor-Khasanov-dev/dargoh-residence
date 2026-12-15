@@ -10,7 +10,7 @@ import { databaseTransaction } from "@/lib/database";
 import { activeDebt, creditorCollation, debts } from "@/lib/debt-data";
 import { bankDebtsPath, debtUrl, debtsPath, parseDebtQuery } from "@/lib/debts";
 import { financeEntries, financeVisible, requireAccountant, requireLedger } from "@/lib/finance-data";
-import { bankPath, financePath, kassaMethods, parseOperationAmount, parsePaymentComment, parseSplitAmounts, paymentMethods } from "@/lib/finance";
+import { bankPath, financePath, kassaMethods, parseOperationAmount, parsePaymentComment, parseOptionalPaymentComment, parseSplitAmounts, paymentMethods } from "@/lib/finance";
 import type { MessageKey } from "@/lib/messages";
 import { isWarehouseId } from "@/lib/warehouse";
 import { employmentToday, isEmploymentDate } from "@/lib/workers";
@@ -94,7 +94,8 @@ export async function payCreditor(_previous: State, form: FormData): Promise<Sta
   if (amount && "error" in amount) return { error: amount.error };
   const portions = split ? parseSplitAmounts(form) : null;
   if (split && !portions) return { error: "invalidAmount" };
-  const paymentComment = parsePaymentComment(method, form.get("paymentComment"));
+  const rawComment = form.get("paymentComment");
+  const paymentComment = treasury ? parseOptionalPaymentComment(rawComment) : parsePaymentComment(method, rawComment);
   if (paymentComment === null) return { error: "checkFields" };
   const common = { createdBy: actor._id, date };
   const payments = portions ? kassaMethods.map((method, index) => ({

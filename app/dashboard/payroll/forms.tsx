@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { amountField, financeMoney, parseAmount, paymentMethods } from "@/lib/finance";
 import { employmentToday, type WorkerRole } from "@/lib/workers";
 import { messages, type Locale } from "@/lib/messages";
-import { attendanceStates, payrollPaymentKinds, type payrollCalendar } from "@/lib/payroll";
+import { attendancePercent, attendanceStates, payrollPaymentKinds, type payrollCalendar } from "@/lib/payroll";
 import { saveRosterWorker } from "./roster-actions";
 import { payPayroll, savePayroll } from "./actions";
 
@@ -56,12 +56,13 @@ export function PayrollAttendance({ context, monthCalendar, editable, today }: {
   const t = messages[context.locale];
   const [state, action, pending] = useActionState(savePayroll.bind(null, "attendance"), {});
   const [statuses, setStatuses] = useState(() => Object.fromEntries(monthCalendar.calendar.map(({ day, status }) => [day, status])));
-  const labels = { worked: t.payrollWorked, absent: t.payrollAbsent, late: t.payrollLate, excused: t.payrollExcused };
+  const labels = { worked: t.payrollWorked, absent: t.payrollAbsent, late: t.payrollLate, lateHalf: t.payrollLate, excused: t.payrollExcused };
+  const attendanceLabel = (status: keyof typeof labels) => `${labels[status]} · ${attendancePercent[status]}%`;
   const weekdays = new Intl.DateTimeFormat(context.locale === "uz" ? "uz-Latn-UZ" : "ru-RU", { weekday: "short", timeZone: "UTC" });
   return <form action={action} className="finance-card payroll-attendance">
     <PayrollContext {...context} />
     <h2>{t.payrollAttendance}</h2>
-    <div className="payroll-legend">{attendanceStates.map(status => <span key={status} data-attendance={status}>{labels[status]}</span>)}</div>
+    <div className="payroll-legend">{attendanceStates.map(status => <span key={status} data-attendance={status}>{attendanceLabel(status)}</span>)}</div>
     <div className="payroll-calendar">
       {Array.from({ length: 7 }, (_, i) => <strong key={i}>{weekdays.format(new Date(Date.UTC(2024, 0, i + 1)))}</strong>)}
       {Array.from({ length: monthCalendar.firstWeekday }, (_, i) => <span key={i} aria-hidden="true" />)}
@@ -73,9 +74,9 @@ export function PayrollAttendance({ context, monthCalendar, editable, today }: {
             setStatuses(current => ({ ...current, [day]: value === "excused" ? value : attendanceStates.find(state => state === value) }));
           }}>
           <option value="">{t.payrollUnmarked}</option>
-          {status === "excused" && <option value="excused">{labels.excused}</option>}
-          {attendanceStates.map(value => <option key={value} value={value}>{labels[value]}</option>)}
-        </select> : <span>{eligible ? status ? labels[status] : t.payrollUnmarked : t.payrollOutside}</span>}
+          {status === "excused" && <option value="excused">{attendanceLabel("excused")}</option>}
+          {attendanceStates.map(value => <option key={value} value={value}>{attendanceLabel(value)}</option>)}
+        </select> : <span>{eligible ? status ? attendanceLabel(status) : t.payrollUnmarked : t.payrollOutside}</span>}
       </div>)}
     </div>
     <PayrollError error={state.error} locale={context.locale} />

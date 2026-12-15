@@ -7,6 +7,7 @@ import { SplitPaymentAmounts, SplitPaymentToggle } from "@/app/ui/split-payment-
 import { debtAmounts, type DebtQuery } from "@/lib/debts";
 import { financeMoney } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
+import { paymentCommentLimit } from "@/lib/finance";
 import { deleteDebt, payCreditor, saveDebt } from "./actions";
 
 type Shared = { id: string; query: DebtQuery; locale: Locale; closeUrl: string };
@@ -90,6 +91,10 @@ export function CreditorPaymentForm({ creditor, query, locale, closeUrl, payment
         {transferOnly ? <input type="hidden" name="method" value="transfer" /> :
           <PaymentMethodFields id="payment-method" locale={locale} method={method} onChange={setMethod} />}
       </>}
+      {transferOnly && <div className="setting-row">
+        <label htmlFor="debt-payment-comment">{t.requestNote}</label>
+        <textarea id="debt-payment-comment" name="paymentComment" rows={3} maxLength={paymentCommentLimit} />
+      </div>}
       {!transferOnly && <div className="debt-payment-notice">
         <p className="field-help">{t.debtPaymentHelp}</p>
         {preview && <p role="status">{t.debtOutstanding} <strong className="outstanding-balance">{money(preview.outstanding)}</strong>
