@@ -88,7 +88,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
-    const desktop = window.matchMedia("(width > 52rem)");
+    const desktop = window.matchMedia("(width > 60rem)");
     function closeOnDesktop() {
       if (desktop.matches) drawer.current?.close();
     }
@@ -187,7 +187,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
             aria-label={collapsed ? t.expand : t.collapse}
             title={collapsed ? t.expand : t.collapse}
             aria-expanded={!collapsed} aria-controls="sidebar-menu"
-            onClick={() => setCollapsed(!collapsed)}>
+            onClick={() => setCollapsed(value => !value)}>
             {collapsed ? <Image src="/brand/dargoh-mark.svg" alt="" width={42} height={42} /> : <PanelLeftClose aria-hidden="true" />}
           </button>
         </div>
