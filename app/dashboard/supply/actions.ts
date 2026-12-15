@@ -178,10 +178,10 @@ export async function saveSupply(_previous: State, form: FormData): Promise<Stat
     }
     if (editTarget && await approvalStatus(actor._id, editTarget) !== "approved") return { error: "approvalRequired" };
 
-    if (editTarget && prior?.requestId && (prior.product !== product || prior.quantity !== quantity || prior.unit !== unit)) {
+    if (editTarget && prior?.requestId && (prior.product !== product || prior.unit !== unit)) {
       return { error: "checkFields" };
     }
-    const requestMatch = { _id: requestId, status: "approved" as const, product, quantity, unit, ...activeRequest };
+    const requestMatch = { _id: requestId, status: "approved" as const, product, unit, ...activeRequest };
     if (requestId && !prior && !await warehouseRequests().findOne({ ...requestMatch, ...unassignedRequest })) {
       return { error: "approvalStale" };
     }

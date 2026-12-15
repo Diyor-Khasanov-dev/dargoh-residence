@@ -1,7 +1,7 @@
 import "server-only";
 
 import { excelDate, openWorkbook } from "./workbook-input";
-import { amountField, currencies, entryKinds, parseAmount, parsePaymentComment, parseRate, rateField, kassaMethods, paymentMethods, financeSummary, type Currency, type FinanceTotals, type OpeningBalances } from "./finance";
+import { amountField, currencies, entryKinds, parseAmount, parseOptionalPaymentComment, parseRate, rateField, kassaMethods, paymentMethods, financeSummary, type Currency, type FinanceTotals, type OpeningBalances } from "./finance";
 import type { FinanceLedgerEntry } from "./finance-data";
 import { messages, type Locale } from "./messages";
 import { tableWorkbook } from "./table-export";
@@ -167,7 +167,7 @@ export async function readWorkbook(bytes: Buffer) {
     const usdRate = currency === "USD" && (typeof rawRate === "string" || typeof rawRate === "number")
       ? parseRate(String(rawRate)) : null;
     if (rawComment != null && typeof rawComment !== "string") return { error: "excelRow" as const, line };
-    const paymentComment = parsePaymentComment(method, rawComment ?? null);
+    const paymentComment = parseOptionalPaymentComment(rawComment ?? null);
     if (paymentComment === null || (currency === "USD" && usdRate === null) || counterparty.length > 120 ||
         (rawCounterparty != null && typeof rawCounterparty !== "string")) return { error: "excelRow" as const, line };
     if (!name || name.length > 120 || !amount || !currency || !kind || !method || !isEmploymentDate(date)) {

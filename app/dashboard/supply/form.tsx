@@ -65,7 +65,7 @@ export function SupplyForm({ id, entry, request, page, query, closeUrl, lockedRe
           options={units.map((value) => ({ value, label: t[value] }))} />}
       </div>
       <div className="setting-row"><label htmlFor="supply-quantity">{t.quantity}</label>
-        <input id="supply-quantity" name="quantity" readOnly={linked} inputMode="decimal" required maxLength={11} value={quantity}
+        <input id="supply-quantity" name="quantity" inputMode="decimal" required maxLength={11} value={quantity}
           onChange={(event) => setQuantity(event.target.value)} />
       </div>
       <div className="setting-row"><label htmlFor="supply-alternate-unit">{t.alternateUnit}</label>
@@ -76,7 +76,7 @@ export function SupplyForm({ id, entry, request, page, query, closeUrl, lockedRe
         <span className="worker-label">{t.convertToStock}</span>
         <ConversionField key={`${unit}-${alternate}`} locale={locale} unit={unit} stockUnit={alternate} quantity={parsedQuantity}
           initial={entry?.unit === unit && entry.conversionUnit === alternate ? entry.factor : undefined}
-          onQuantityChange={linked ? undefined : setQuantity} />
+          onQuantityChange={setQuantity} />
       </div>}
       {transportFields.map(key => <div key={key} className="setting-row"><label htmlFor={`supply-${key}`}>{t[key]}</label>
         <input id={`supply-${key}`} name={key} required={key === "registrationNumber"} maxLength={transportFieldMaxLength[key]} defaultValue={entry?.transport?.[key]} />
