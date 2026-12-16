@@ -34,7 +34,7 @@ const money = { amount: "150000.00", date: "2026-12-06", currency: "UZS", method
 async function submitApproval({ request, account }: ApiInput) {
   const data = await readJson(request);
   const roleByScope = new Map<unknown, Exclude<Endpoint["roles"], "public">>([
-    ["payrollWorker", accountants], ["finance", ledgerCreators], ["debt", accountants], ["futurePayment", accountants], ["supply", suppliers],
+    ["payrollWorker", accountants], ["finance", ledgerCreators], ["debt", accountants], ["futurePayment", ledgerCreators], ["supply", suppliers],
     ["movement", warehousemen], ["factory", warehousemen], ["product", warehousemen], ["request", warehousemen],
   ]);
   const roles = roleByScope.get(data.scope);
@@ -62,11 +62,11 @@ export const writes: readonly Endpoint[] = [
     JSON.stringify({ creditor: "Supplier", paymentId: "22222222-2222-4222-8222-222222222222", ...money }), f => payCreditor({}, f)),
   write("debts/delete", accountants, "Archive a debt with approval. Posted payments remain in Finance.", reference, f => deleteDebt({}, f)),
   write("future-payments/categories/save", financeRoles, "Create a planned-payment category.", JSON.stringify({ name: "Rent" }), f => savePaymentCategory({}, f)),
-  write("future-payments/save", financeRoles, "Schedule a payment in UZS or USD under an existing category. Send startDate and dueDate for its date range. Use usdRate with USD and paymentComment with method other. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
+  write("future-payments/save", [...financeRoles, "treasurer"], "Schedule a payment in UZS or USD under an existing category. Send startDate and dueDate for its date range. Use usdRate with USD and paymentComment with method other. To edit an owned payment before posting to Finance, include revision and obtain director approval.",
     JSON.stringify({ id, purpose: "Rent", payee: "Landlord", category: "Rent", startDate: "2026-12-01", dueDate: "2026-12-10", amount: money.amount, method: "transfer" }), f => saveFuturePayment(paymentQuery, {}, f)),
-  write("future-payments/register", [...financeRoles, "treasurer"], "Register a payment and atomically post the expense. Treasurers can register transfer plans with transfer only. Directors and accountants may send splitPayment, cashAmount and transferAmount for a split in UZS. Pass amount, currency and usdRate for the actual payment, and optional paymentComment with method other.",
+  write("future-payments/register", [...financeRoles, "treasurer"], "Register a payment and atomically post the expense. Treasurers can pay a transfer plan in installments up to its remaining balance. Directors and accountants may send splitPayment, cashAmount and transferAmount for a split in UZS. Pass amount, currency and usdRate for the actual payment, and optional paymentComment with method other.",
     JSON.stringify({ id, revision: 0, registeredDate: money.date, method: "transfer" }), f => manageFuturePayment(paymentQuery, "register", {}, f)),
-  write("future-payments/delete", accountants, "Delete an owned payment before it is posted to Finance. Requires director approval.", reference, f => manageFuturePayment(paymentQuery, "delete", {}, f)),
+  write("future-payments/delete", ledgerCreators, "Archive a pending payment with director approval. Treasurers manage transfer plans. Posted installments remain in Finance.", reference, f => manageFuturePayment(paymentQuery, "delete", {}, f)),
   write("warehouse/factories/create", warehousemen, "Create a named seller (the warehouse factory record).", JSON.stringify({ id, name: "Cement Factory" }), f => saveFactory("create", {}, f)),
   write("warehouse/factories/rename", warehousemen, "Rename a seller with director approval.", JSON.stringify({ id, revision: 0, name: "New Factory Name" }), f => saveFactory("edit", {}, f)),
   write("warehouse/factories/delete", warehousemen, "Delete an empty seller inventory with director approval.", reference, f => saveFactory("delete", {}, f)),

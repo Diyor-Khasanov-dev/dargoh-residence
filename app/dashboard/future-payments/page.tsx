@@ -7,7 +7,7 @@ import { notFound, redirect } from "next/navigation";
 import { RouteDialog } from "@/app/ui/route-dialog";
 import { approvalStatus } from "@/lib/approval-data";
 import type { ApprovalTarget } from "@/lib/approvals";
-import { activePayments, findPayments, futurePayments, plannedPaymentPurposes, plannedPaymentSummary, listPaymentCategories, findPaymentCategory } from "@/lib/future-payment-data";
+import { activePayments, findPayments, futurePayments, plannedPaymentPurposes, plannedPaymentSummary, remainingPaymentAmount, listPaymentCategories, findPaymentCategory } from "@/lib/future-payment-data";
 import { financeMoney } from "@/lib/finance";
 import { requireFinance } from "@/lib/finance-data";
 import { futurePaymentOrders, futurePaymentsPath, parsePaymentQuery, paymentStatus, paymentUrl } from "@/lib/future-payments";
@@ -113,7 +113,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
               </th>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentCategory}</span>{entry.category}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentPeriod}</span>{date(entry.startDate ?? entry.dueDate)} – {date(entry.dueDate)}</td>
-              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.amount}</span>{status === "paymentRegistered" ? money(BigInt(entry.amount.toString())) : <strong className="outstanding-balance">{money(BigInt(entry.amount.toString()))}</strong>}</td>
+              <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.amount}</span>{status === "paymentRegistered" ? money(BigInt(entry.amount.toString())) : <strong className="outstanding-balance">{money(remainingPaymentAmount(entry))}</strong>}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.paymentMethod}</span>{entry.splitAmounts ? t.splitPayment : entry.method ? t[entry.method] : t.paymentMethodUnspecified}{entry.paymentComment && <small className="field-help finance-entry-rate">{entry.paymentComment}</small>}</td>
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span>
                 <span className="worker-status" data-status={status === "paymentOverdue" ? "blocked" : status === "paymentRegistered" ? "active" : "scheduled"}>{t[status]}</span>
@@ -134,6 +134,8 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
           <dl className="account-summary">
             {[[t.paymentPayee, payment.payee], [t.paymentCategory, payment.category], [t.paymentStartDate, date(payment.startDate ?? payment.dueDate)], [t.paymentEndDate, date(payment.dueDate)],
               [t.amount, money(BigInt(payment.amount.toString()))], [t.paymentMethod, payment.splitAmounts ? t.splitPayment : payment.method ? t[payment.method] : t.paymentMethodUnspecified], [t.status, t[paymentStatus(payment, today)]],
+              ...(payment.paidAmount ? [[t.paymentPaidSoFar, money(BigInt(payment.paidAmount.toString()))],
+                [t.paymentRemaining, money(remainingPaymentAmount(payment))]] : []),
               ...(payment.splitAmounts ? [
                 [t.cash, money(BigInt(payment.splitAmounts.cash.toString()))],
                 [t.transfer, money(BigInt(payment.splitAmounts.transfer.toString()))],
@@ -141,7 +143,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
               ...(payment.sourceAmount ? [[t.currency, money(BigInt(payment.sourceAmount.toString()), "USD")]] : []),
               ...(payment.paymentComment ? [[t.paymentComment, payment.paymentComment]] : []),
               ...(payment.registeredDate ? [[t.paymentActualDate, date(payment.registeredDate)]] : [])]
-              .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{label === t.amount && !payment.registeredDate ? <strong className="outstanding-balance">{value}</strong> : value}</dd></div>)}
+              .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{(label === t.amount || label === t.paymentRemaining) && !payment.registeredDate ? <strong className="outstanding-balance">{value}</strong> : value}</dd></div>)}
           </dl>
           {(canManage || canRegister) && <div className="account-actions">
             {canManage && <><Link href={paymentUrl(query, `edit-${payment._id}`)} replace scroll={false} className="button-link button-secondary">{t.paymentEdit}</Link>
@@ -153,8 +155,8 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
           <ApprovalGate key={`${mode}-${payment.revision}`} status={approval} target={target} locale={locale}>
             {target.operation === "edit"
               ? <PaymentForm id={payment._id} query={query} today={today} locale={locale} closeUrl={detailUrl}
-                  payment={{ purpose: payment.purpose, payee: payment.payee, category: payment.category, startDate: payment.startDate, dueDate: payment.dueDate, amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate, paymentComment: payment.paymentComment, revision: payment.revision, method: payment.method }} />
-              : <PaymentManagement id={payment._id} revision={payment.revision} operation="delete" query={query} today={today} locale={locale} closeUrl={detailUrl} />}
+                  transferOnly={Boolean(payment.paidAmount)} payment={{ purpose: payment.purpose, payee: payment.payee, category: payment.category, startDate: payment.startDate, dueDate: payment.dueDate, amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate, paymentComment: payment.paymentComment, revision: payment.revision, method: payment.method }} />
+              : <PaymentManagement id={payment._id} revision={payment.revision} operation="delete" hasInstallments={Boolean(payment.paidAmount)} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
           </ApprovalGate>
           {approval !== "approved" && <div className="account-actions">
             <Link href={detailUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
@@ -162,7 +164,9 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
         </>}
         {payment && canRegister && mode === "register" && <PaymentManagement id={payment._id} revision={payment.revision}
           operation="register" plannedMethod={payment.method} plannedComment={payment.paymentComment}
-          plannedAmount={{ amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate }} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
+          transferOnly={Boolean(payment.paidAmount)}
+          plannedAmount={payment.paidAmount ? { amount: remainingPaymentAmount(payment).toString() }
+            : { amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate }} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
       </RouteDialog>}
     </section>
   );
