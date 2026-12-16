@@ -12,7 +12,7 @@ import { payrollAmounts, payrollCalendar, payrollPath, validPayrollMonth } from 
 import { activePayrollWorker, effectiveAttendance, payrollKey, payrollLedger, payrollRecords, payrollWorkerProfile, payrollWorkers } from "@/lib/payroll-data";
 import { tablePage, tableUrl } from "@/lib/table-query";
 import { employmentToday, isWorkerId } from "@/lib/workers";
-import { PayrollAttendance, PayrollPayment, PayrollRosterForm, PayrollSettings } from "./forms";
+import { PayrollAttendance, PayrollPayment, PayrollRosterForm, PayrollSettings, TreasurySalaryPayment } from "./forms";
 
 export default async function PayrollPage({ searchParams }: PageProps<"/dashboard/payroll">) {
   const actor = await requireLedger();
@@ -34,9 +34,9 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
   const transferOnly = actor.role === "treasurer";
   const key = worker ? payrollKey(worker._id, month) : "";
   const [workers, payroll, payments, approval] = await Promise.all([
-    worker ? [] : payrollWorkers().find(activePayrollWorker).sort({ name: 1, _id: 1 }).skip((page - 1) * size).limit(size + 1).toArray(),
+    worker && !transferOnly ? [] : payrollWorkers().find(activePayrollWorker).sort({ name: 1, _id: 1 }).skip((page - 1) * size).limit(size + 1).toArray(),
     worker ? payrollRecords().findOne({ _id: key }) : null,
-    worker && !director ? payrollLedger(key, transferOnly).toArray() : [],
+    worker && !director ? payrollLedger(key).toArray() : [],
     target ? approvalStatus(actor._id, target) : undefined,
   ]);
   const displayedWorkers = await Promise.all(workers.slice(0, size).map(async item => {
@@ -58,12 +58,12 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
   const ready = Boolean(amounts?.lastDay && amounts.lastDay <= today && !amounts.unmarked);
   return <section aria-labelledby="payroll-heading">
     <header className="dashboard-heading workers-heading">
-      <div>{worker && <Link className="text-link" href={url(1)}>{t.payroll}</Link>}
-        <h1 id="payroll-heading" tabIndex={-1}>{roster ? workerName(roster) : t.payroll}</h1>
+      <div>{worker && !transferOnly && <Link className="text-link" href={url(1)}>{t.payroll}</Link>}
+        <h1 id="payroll-heading" tabIndex={-1}>{roster && !transferOnly ? workerName(roster) : t.payroll}</h1>
       </div>
       {accountant && !worker && <Link className="button-link button-primary" href={manageUrl("add")}>{t.payrollEnroll}</Link>}
       <Form action={payrollPath} className="payroll-month-filter">
-        {worker && <input type="hidden" name="worker" value={worker._id} />}
+        {worker && !transferOnly && <input type="hidden" name="worker" value={worker._id} />}
         <label className="field">{t.payrollMonth}<input type="month" name="month" defaultValue={month} max={currentMonth} required /></label>
         <button type="submit" className="button-secondary">{t.apply}</button>
       </Form>
@@ -73,8 +73,8 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
       <Link className="button-link button-secondary button-danger" href={manageUrl("delete")}>{t.payrollRemove}</Link>
       <PayrollRosterForm operation={roster.blocked ? "unblock" : "block"} locale={locale} month={month} worker={roster} />
     </div>}
-    {roster?.blocked && <p className="field-help">{t.blocked}</p>}
-    {worker && context && calendar ? <div className="payroll-workspace" key={`${key}:${context.revision}`}>
+    {!transferOnly && roster?.blocked && <p className="field-help">{t.blocked}</p>}
+    {!transferOnly && worker && context && calendar ? <div className="payroll-workspace" key={`${key}:${context.revision}`}>
       {!director && <PayrollSettings context={context} monthly={payroll?.monthly} workDays={payroll?.workDays} daysInMonth={calendar.days} locked={locked} />}
       {amounts && !transferOnly && <dl className="finance-card payroll-totals">
         <div><dt>{t.payrollDaily}</dt><dd>{money(amounts.daily)}</dd></div>
@@ -106,7 +106,7 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
       {workers.length ? <div className="records-table-wrap"><table className="records-table">
         <thead><tr><th>{t.fullName}</th><th>{t.role}</th><th>{t.status}</th></tr></thead>
         <tbody>{displayedWorkers.map(worker => <tr key={worker._id}>
-          <th scope="row"><Link className="text-link" href={url(page, worker._id)}>{workerName(worker)}</Link></th>
+          <th scope="row"><Link id={`payroll-worker-${worker._id}`} className="text-link" href={url(page, worker._id)}>{workerName(worker)}</Link></th>
           <td>{worker.position || (worker.role ? t[worker.role] : "—")}</td>
           <td>{worker.blocked ? t.blocked : t.active}</td>
         </tr>)}</tbody>
@@ -116,6 +116,18 @@ export default async function PayrollPage({ searchParams }: PageProps<"/dashboar
         {workers.length > size && <Link href={url(page + 1)}>{t.next}</Link>}
       </nav>}
     </>}
+    {transferOnly && worker && roster && context && <RouteDialog title={workerName(roster)} closeLabel={t.close}
+      closeUrl={url(page)} queryParam="worker" triggerId={`payroll-worker-${worker._id}`} fallbackTriggerId="payroll-heading">
+      <dl className="account-summary">
+        <div><dt>{t.payrollMonth}</dt><dd>{month}</dd></div>
+        <div><dt>{t.paymentMethod}</dt><dd>{t.transfer}</dd></div>
+        {ready && <div><dt>{t.payrollRemaining}</dt><dd>{money(remaining > 0 ? remaining : BigInt(0))}</dd></div>}
+      </dl>
+      {roster.blocked ? <p className="field-help worker-form-error">{t.blocked}</p>
+        : !amounts ? <p className="field-help worker-form-error">{t.payrollPaymentUnavailable}</p>
+        : !ready ? <p className="field-help worker-form-error">{amounts.unmarked ? t.payrollAttendanceRequired : t.payrollFinalDay}</p>
+        : remaining > 0 && <TreasurySalaryPayment context={context} paymentId={randomUUID()} page={page} />}
+    </RouteDialog>}
     {adding && <RouteDialog title={t.payrollEnroll} closeLabel={t.close} closeUrl={closeUrl}
       queryParam="roster" triggerId="payroll-heading" fallbackTriggerId="payroll-heading">
       <PayrollRosterForm operation="add" locale={locale} month={month} newId={randomUUID()} />

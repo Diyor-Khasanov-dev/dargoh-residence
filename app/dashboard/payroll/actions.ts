@@ -29,7 +29,7 @@ function complete(worker: string, month: string): never {
 
 export async function savePayroll(operation: "settings" | "attendance", _state: State, form: FormData): Promise<State> {
   const actor = await requireLedger();
-  if (actor.role === "director" || (operation === "attendance" && actor.role !== "accountant")) notFound();
+  if (actor.role !== "accountant") notFound();
   const workerId = value(form, "worker");
   const month = value(form, "month");
   const today = employmentToday();
@@ -94,27 +94,28 @@ export async function payPayroll(locale: "ru" | "uz", _state: State, form: FormD
   const today = employmentToday();
   const method = paymentMethods.find(method => method === form.get("method"));
   const kind = payrollPaymentKinds.find(kind => kind === form.get("kind"));
-  const amount = parseAmount(value(form, "amount"));
+  const treasury = actor.role === "treasurer";
+  const submittedAmount = treasury ? null : parseAmount(value(form, "amount"));
   if (!isWorkerId(workerId) || !validPayrollMonth(month) || month > today.slice(0, 7) || !isWarehouseId(id) ||
-      !kind || !method || !amount || (actor.role === "treasurer" && method !== "transfer")) return { error: "checkFields" };
+      !kind || !method || (treasury ? method !== "transfer" || kind !== "salary" : !submittedAmount)) return { error: "checkFields" };
   const roster = await payrollWorkers().findOne({ _id: workerId, ...activePayrollWorker });
   const worker = roster ? await payrollWorkerProfile(roster) : null;
   if (!worker) return { error: "checkFields" };
   const key = payrollKey(workerId, month);
-  const financeAmount = Decimal128.fromString(amount.toString());
-  const paymentIdentity = { _id: id, payrollKey: key, payrollKind: kind, createdBy: actor._id, method, amount: financeAmount };
+  const paymentIdentity = { _id: id, payrollKey: key, payrollKind: kind, createdBy: actor._id, method };
   try {
     const result = await databaseTransaction(async session => {
-      if (await financeEntries().findOne(paymentIdentity, { session, projection: { _id: 1 } })) return true;
+      if (await financeEntries().findOne({ ...paymentIdentity, ...(submittedAmount ? { amount: Decimal128.fromString(submittedAmount.toString()) } : {}) }, { session, projection: { _id: 1 } })) return true;
       const payroll = await payrollRecords().findOne({ _id: key }, { session });
-      if (!payroll?.monthly) return false;
+      if (!payroll?.monthly || (treasury && String(payroll.revision) !== value(form, "revision"))) return false;
       const monthly = BigInt(payroll.monthly);
       const calendar = payrollCalendar(month, worker, effectiveAttendance(payroll));
       const { earned, lastDay, unmarked } = payrollAmounts(monthly, calendar, payroll.workDays);
       if (!lastDay || (kind === "salary" && (unmarked || lastDay > today)) || (kind === "advance" && payroll.salaryPosted)) return false;
       const history = await payrollLedger(key, false, session).toArray();
       const paid = history.reduce((sum, item) => sum + BigInt(item.amount.toString()), BigInt(0));
-      if (paid + amount > (kind === "advance" ? monthly : earned)) return false;
+      const amount = treasury ? earned - paid : submittedAmount;
+      if (!amount || amount <= 0 || paid + amount > (kind === "advance" ? monthly : earned)) return false;
       const enrolled = await payrollWorkers().findOneAndUpdate({ _id: workerId, revision: worker.revision, ...activePayrollWorker, blocked: { $ne: true } },
         { $inc: { activityVersion: 1 } }, { session });
       if (!enrolled) return false;
@@ -126,7 +127,7 @@ export async function payPayroll(locale: "ru" | "uz", _state: State, form: FormD
       const workerName = enrolled.name || `${t.payrollUnnamed} · ${workerId.slice(0, 8)}`;
       const name = `${kind === "advance" ? t.payrollAdvance : t.payrollSalary} · ${workerName} · ${month}`;
       const now = new Date();
-      await financeEntries().insertOne({ ...paymentIdentity, name, counterparty: workerName,
+      await financeEntries().insertOne({ ...paymentIdentity, amount: Decimal128.fromString(amount.toString()), name, counterparty: workerName,
         kind: "expense", currency: "UZS", date: today, revision: 0, createdAt: now, updatedAt: now, updatedBy: actor._id,
       }, { session });
       await recordActivity(actor, { area: "finance", change: "activityCreated", title: name }, session);
@@ -136,6 +137,10 @@ export async function payPayroll(locale: "ru" | "uz", _state: State, form: FormD
   } catch (error) {
     console.error("Payroll payment failed", error instanceof Error ? error.name : "Unknown error");
     return { error: "saveError" };
+  }
+  if (treasury) {
+    for (const path of [payrollPath, financePath, bankPath]) revalidatePath(path);
+    completeMutation(tableUrl(payrollPath, { month, page: value(form, "page") }));
   }
   complete(workerId, month);
 }

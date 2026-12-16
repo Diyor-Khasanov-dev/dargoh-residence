@@ -7,7 +7,7 @@ import { canViewFinance, canViewLedger, financeSummaryBounds, rateScale, toUzsMi
 import { employmentToday } from "./workers";
 import { getSession } from "./session";
 
-type FinanceRecord = {
+export type FinanceRecord = {
   _id: string;
   name: string;
   kind: EntryKind;
@@ -47,7 +47,7 @@ export const financeVisible = { deletedAt: { $exists: false } } as const;
 const financeUnlinked = { ...financeVisible, debtId: { $exists: false }, creditorPayment: { $exists: false }, futurePaymentId: { $exists: false }, payrollKey: { $exists: false } } as const;
 
 export async function financeMutationFilter(actor: { _id: string; role: string }): Promise<Filter<FinanceRecord>> {
-  if (actor.role === "treasurer") return { ...financeUnlinked, method: "transfer", createdBy: actor._id };
+  if (actor.role === "treasurer") return { ...financeVisible, debtId: { $exists: false }, method: "transfer", createdBy: actor._id };
   if (actor.role === "accountant") return { ...financeUnlinked, treasury: { $ne: true }, createdBy: { $nin: [...await treasuryActors()] } };
   return { _id: { $in: [] } };
 }
@@ -173,7 +173,7 @@ function ledgerCursor(query: FinanceQuery, locale: string, legacyUsdRate: number
 function ledgerEntry(entry: FinanceRecord & { sortAmount: Decimal128 | null; balanceUzs: Decimal128 | null }, rate: number | null, treasurerId?: string): FinanceLedgerEntry {
   const balance = entry.balanceUzs?.toString().replace(/\.0+$/, "");
   const editableByTreasurer = treasurerId && entry.createdBy === treasurerId && entry.method === "transfer" &&
-    !entry.debtId && !entry.futurePaymentId && !entry.creditorPayment && !entry.payrollKey;
+    !entry.debtId;
   return { ...toEntry(entry, rate), ...(editableByTreasurer ? { editableByTreasurer: true as const } : {}), amountUzs: entry.sortAmount?.toString().replace(/\.0+$/, "") ?? null,
     balanceUzs: balance ?? null };
 }

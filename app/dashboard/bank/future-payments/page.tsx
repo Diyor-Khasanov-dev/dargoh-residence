@@ -4,7 +4,7 @@ import { RouteDialog } from "@/app/ui/route-dialog";
 import { ApprovalGate } from "@/app/dashboard/approvals/approval-gate";
 import { approvalStatus } from "@/lib/approval-data";
 import { PaymentForm, PaymentManagement } from "@/app/dashboard/future-payments/forms";
-import { financeMoney } from "@/lib/finance";
+import { bankPath, financeMoney, financeUrl } from "@/lib/finance";
 import { financeEntries, financeVisible, requireLedger } from "@/lib/finance-data";
 import { pendingBankPayments, futurePayments, plannedPaymentSummary, remainingPaymentAmount } from "@/lib/future-payment-data";
 import { bankFuturePaymentsPath, parsePaymentQuery, paymentDeadlineIn } from "@/lib/future-payments";
@@ -37,9 +37,10 @@ export default async function BankFuturePaymentsPage({ searchParams }: PageProps
       ? financeEntries().find({ ...financeVisible, method: "transfer", futurePaymentId: { $exists: true } })
         .sort({ date: -1, _id: -1 }).skip((page - 1) * size).limit(size + 1).toArray()
         .then(records => records.map(item => ({ id: item._id, name: item.name, payee: item.counterparty, date: item.date,
+          href: item.createdBy === actor._id ? financeUrl(undefined, item._id, bankPath) : undefined,
           value: money(BigInt(item.amount.toString()), item.currency === "USD" ? "USD" : "UZS") })))
       : futurePayments().find({ ...pendingFilter, ...(dueDate ? { dueDate } : {}) }).sort({ dueDate: 1, _id: 1 }).skip((page - 1) * size).limit(size + 1).toArray()
-        .then(records => records.map(item => ({ id: item._id, name: item.purpose, payee: item.payee, date: item.dueDate, value: money(remainingPaymentAmount(item)) }))),
+        .then(records => records.map(item => ({ id: item._id, name: item.purpose, payee: item.payee, date: item.dueDate, href: undefined, value: money(remainingPaymentAmount(item)) }))),
     !paid && selected ? futurePayments().findOne({ ...pendingFilter, _id: selected }) : null,
     paid ? null : plannedPaymentSummary(today, undefined, true),
   ]);
@@ -66,7 +67,7 @@ export default async function BankFuturePaymentsPage({ searchParams }: PageProps
     {rows.length ? <div className="records-table-wrap"><table className="records-table">
       <thead><tr><th>{t.paymentPurpose}</th><th>{t.paymentPayee}</th><th>{t.date}</th><th>{paid ? t.amount : t.paymentRemaining}</th></tr></thead>
       <tbody>{rows.slice(0, size).map(item => <tr key={item.id}>
-        <th scope="row">{paid ? item.name : <Link className="text-link" href={url(page, item.id)}>{item.name}</Link>}</th>
+        <th scope="row">{paid ? item.href ? <Link className="text-link" href={item.href}>{item.name}</Link> : item.name : <Link className="text-link" href={url(page, item.id)}>{item.name}</Link>}</th>
         <td><span className="record-mobile-label">{t.paymentPayee}</span>{item.payee}</td>
         <td><span className="record-mobile-label">{t.date}</span>{item.date}</td>
         <td><span className="record-mobile-label">{paid ? t.amount : t.paymentRemaining}</span>{paid ? item.value : <strong className="outstanding-balance">{item.value}</strong>}</td>
@@ -101,7 +102,7 @@ export default async function BankFuturePaymentsPage({ searchParams }: PageProps
           <Link href={url(page, `delete-${payment._id}`)} replace scroll={false} className="button-link button-secondary button-danger">{t.paymentDelete}</Link>
         </div>
         <PaymentManagement id={payment._id} revision={payment.revision} operation="register" query={query}
-          locale={locale} today={today} closeUrl={url(page)} transferOnly plannedAmount={{ amount: remaining.toString() }} />
+          locale={locale} today={today} closeUrl={url(page)} transferOnly installmentLimit={remaining.toString()} />
       </>}
     </RouteDialog>}
   </section>;

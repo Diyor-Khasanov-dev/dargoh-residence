@@ -1,3 +1,4 @@
+import { isFinanceEntryId } from "@/lib/finance-entry-id";
 import { FilterPanel } from "@/app/ui/table-controls";
 import { randomUUID } from "node:crypto";
 import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, Download, Landmark, Upload, WalletCards } from "lucide-react";
@@ -55,16 +56,16 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const [entries, summary, entry, historicalTotals, cardTotals] = await Promise.all([
     listFinanceLedger(query, pageSize, locale, legacyUsdRate, transferOnly, account.role === "treasurer" ? account._id : undefined),
     financeSummaryData(query, legacyUsdRate, transferOnly),
-    selection && /^[0-9a-f-]{36}$/.test(selection) ? findFinance(selection, legacyUsdRate, transferOnly) : null,
+    selection && isFinanceEntryId(selection) ? findFinance(selection, legacyUsdRate, transferOnly) : null,
     snapshotDate ? financeTotals(financeSummaryBounds({ period: "all", end: snapshotDate }, today), legacyUsdRate, false, { method: "other" }) : null,
     cardBounds ? financeTotals(cardBounds, legacyUsdRate) : null,
   ]);
   if (entry && (treasury
     ? !await financeEntries().findOne({ _id: entry._id, ...await financeMutationFilter(account) }, { projection: { _id: 1 } })
     : entry.treasury)) redirect(closeUrl);
-  if (entry?.futurePaymentId) redirect(paymentUrl(undefined, entry.futurePaymentId));
-  if (entry?.creditorPayment) redirect(creditorUrl(entry.creditorPayment));
-  if (entry?.payrollKey) redirect(closeUrl);
+  if (!treasury && entry?.futurePaymentId) redirect(paymentUrl(undefined, entry.futurePaymentId));
+  if (!treasury && entry?.creditorPayment) redirect(creditorUrl(entry.creditorPayment));
+  if (!treasury && entry?.payrollKey) redirect(closeUrl);
   if (entry?.debtId) redirect(debtUrl(undefined, entry.debtId));
   if (selection && !adding && !importOpen && !entry) redirect(closeUrl);
   const editTarget = entry ? { scope: "finance" as const, id: entry._id, revision: entry.revision, operation: "edit" as const } : null;
@@ -217,7 +218,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
                       </> : !treasury && item.debtId ? <>
                         <Link href={debtUrl(undefined, item.debtId)} className="worker-name-link">{item.name}</Link>
                         <small className="field-help finance-entry-rate">{t.activityDebtPaid}</small>
-                      </> : item.treasury && !transferOnly ? <>{item.name}<small className="field-help finance-entry-rate">{t.treasurer}</small></> : canEdit && !item.payrollKey && (treasury ? item.editableByTreasurer : !item.treasury) ? <Link id={`finance-trigger-${item._id}`} href={url(query, item._id)} scroll={false} className="worker-name-link">
+                      </> : item.treasury && !transferOnly ? <>{item.name}<small className="field-help finance-entry-rate">{t.treasurer}</small></> : canEdit && (treasury ? item.editableByTreasurer : !item.payrollKey && !item.treasury) ? <Link id={`finance-trigger-${item._id}`} href={url(query, item._id)} scroll={false} className="worker-name-link">
                         <span className="worker-name">{item.name}</span><ChevronRight size={15} aria-hidden="true" />
                       </Link> : item.name}
                     </th>

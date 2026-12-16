@@ -109,6 +109,20 @@ export function PayrollPayment({ context, paymentId, transferOnly, advanceAllowe
   </form>;
 }
 
+export function TreasurySalaryPayment({ context, paymentId, page }: { context: Context; paymentId: string; page: number }) {
+  const t = messages[context.locale];
+  const [state, action, pending] = useActionState(payPayroll.bind(null, context.locale), {});
+  return <form action={action} className="account-actions">
+    <PayrollContext {...context} />
+    <input type="hidden" name="paymentId" value={paymentId} />
+    <input type="hidden" name="page" value={page} />
+    <input type="hidden" name="method" value="transfer" />
+    <input type="hidden" name="kind" value="salary" />
+    <PayrollError error={state.error} locale={context.locale} />
+    <button type="submit" className="button-primary" disabled={pending}>{pending ? t.saving : t.payrollSalary}</button>
+  </form>;
+}
+
 export function PayrollRosterForm({ operation, locale, month, worker, newId }: {
   operation: "add" | "edit" | "delete" | "block" | "unblock";
   locale: Locale;

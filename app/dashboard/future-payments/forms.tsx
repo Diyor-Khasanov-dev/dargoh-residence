@@ -5,7 +5,7 @@ import { startTransition, useActionState, useEffect, useState, type FormEvent } 
 import { Dropdown } from "@/app/ui/dropdown";
 import { SplitPaymentAmounts, SplitPaymentToggle } from "@/app/ui/split-payment-fields";
 import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
-import { paymentMethods, type PaymentMethod } from "@/lib/finance";
+import { financeMoney, paymentMethods, type PaymentMethod } from "@/lib/finance";
 import { futurePaymentsPath, paymentStatuses, paymentUrl, type PaymentQuery } from "@/lib/future-payments";
 import { messages, type Locale } from "@/lib/messages";
 import { manageFuturePayment, saveFuturePayment, savePaymentCategory } from "./actions";
@@ -131,12 +131,15 @@ export function PaymentForm({ id, payment, query, today, locale, closeUrl, trans
   );
 }
 
-export function PaymentManagement({ id, revision, operation, query, today, locale, closeUrl, plannedMethod, plannedAmount, plannedComment, hasInstallments = false, transferOnly = false }: {
-  id: string; plannedAmount?: { amount: string; usdRate?: number | null }; plannedComment?: string; plannedMethod?: PaymentMethod; hasInstallments?: boolean; transferOnly?: boolean; revision: number; operation: "register" | "delete"; query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
+export function PaymentManagement({ id, revision, operation, query, today, locale, closeUrl, plannedMethod, plannedAmount, plannedComment, installmentLimit, hasInstallments = false, transferOnly = false }: {
+  id: string; plannedAmount?: { amount: string; usdRate?: number | null }; plannedComment?: string; plannedMethod?: PaymentMethod; installmentLimit?: string; hasInstallments?: boolean; transferOnly?: boolean; revision: number; operation: "register" | "delete"; query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
 }) {
   const t = messages[locale];
   const [method, setMethod] = useState<string>(transferOnly ? "transfer" : plannedMethod ?? "");
   const [split, setSplit] = useState(false);
+  const [equivalent, setEquivalent] = useState<bigint | null>(null);
+  const afterPayment = installmentLimit !== undefined && equivalent !== null ? BigInt(installmentLimit) - equivalent : null;
+  const money = financeMoney(locale === "uz" ? "uz-Latn-UZ" : "ru-RU");
   const [state, action, pending] = useActionState(manageFuturePayment.bind(null, query, operation), {});
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -153,16 +156,19 @@ export function PaymentManagement({ id, revision, operation, query, today, local
         </div>
         {!transferOnly && <SplitPaymentToggle locale={locale} checked={split} onChange={setSplit} />}
         {split ? <SplitPaymentAmounts locale={locale} /> : <>
-          <MoneyFields id="actual-payment" locale={locale} label={t.amount} initial={plannedAmount} />
+          <MoneyFields id="actual-payment" locale={locale} label={installmentLimit ? t.paymentInstallmentAmount : t.amount} initial={plannedAmount} onEquivalent={installmentLimit ? setEquivalent : undefined} />
           {transferOnly ? <input type="hidden" name="method" value="transfer" /> :
             <PaymentMethodFields showAll id="actual-payment-method" locale={locale} method={method} onChange={setMethod} initialComment={plannedComment} />}
         </>}
+        {afterPayment !== null && <p className="field-help worker-form-error" role="status">
+          {afterPayment < 0 ? t.paymentAboveRemaining : `${t.paymentRemaining} · ${money(afterPayment)}`}
+        </p>}
         <p className="field-help worker-form-error">{transferOnly ? t.paymentInstallmentHelp : t.paymentRegisterHelp}</p>
       </> : <p className="worker-confirm">{hasInstallments ? t.paymentDeleteInstallmentsPrompt : t.paymentDeletePrompt}</p>}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
-        <button type="submit" className={operation === "register" ? "button-primary" : "button-secondary button-danger"} disabled={pending || (operation === "register" && !split && !method)}>
+        <button type="submit" className={operation === "register" ? "button-primary" : "button-secondary button-danger"} disabled={pending || (afterPayment !== null && afterPayment < 0) || (operation === "register" && !split && !method)}>
           {operation === "register" ? t.paymentRegister : t.paymentDelete}
         </button>
       </div>
