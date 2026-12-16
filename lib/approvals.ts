@@ -1,3 +1,4 @@
+import { isFinanceEntryId } from "./finance-entry-id";
 import { isWorkerId } from "./workers";
 
 export const approvalReasonLimit = 500;
@@ -23,7 +24,7 @@ export function parseApprovalTarget(fields: Record<string, unknown>): ApprovalTa
   const revision = typeof fields.revision === "string" && /^\d+$/.test(fields.revision) ? Number(fields.revision) : fields.revision;
   const validId = (value: unknown): value is string => typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
-  if (!scope || typeof id !== "string" || !(scope === "payrollWorker" ? isWorkerId(id) : validId(id)) || (operation !== "edit" && operation !== "delete") ||
+  if (!scope || typeof id !== "string" || !(scope === "payrollWorker" ? isWorkerId(id) : scope === "finance" ? isFinanceEntryId(id) : validId(id)) || (operation !== "edit" && operation !== "delete") ||
     typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) return null;
   if (scope === "movement") return validId(productId) ? { scope, id, revision, operation, productId } : null;
 

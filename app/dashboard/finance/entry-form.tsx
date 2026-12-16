@@ -5,7 +5,7 @@ import { startTransition, useActionState, useState, type FormEvent } from "react
 import { Dropdown } from "@/app/ui/dropdown";
 import { MoneyFields, PaymentMethodFields } from "@/app/ui/money-fields";
 import type { FinanceEntry } from "@/lib/finance-data";
-import { entryKinds, type FinanceQuery } from "@/lib/finance";
+import { entryKinds, paymentCommentLimit, type FinanceQuery } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 import { deleteEntry, saveEntry } from "./actions";
 
@@ -46,6 +46,7 @@ export function EntryForm({ locale, id, entry, query, closeUrl, today, transferO
   const [method, setMethod] = useState<string>(entry?.method ?? query.method ?? "cash");
   const [counterparty, setCounterparty] = useState(entry?.counterparty ?? "");
   const [name, setName] = useState(entry?.name ?? "");
+  const linked = Boolean(transferOnly && (entry?.futurePaymentId || entry?.creditorPayment || entry?.payrollKey));
   const [date, setDate] = useState(entry?.date ?? today);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -61,24 +62,29 @@ export function EntryForm({ locale, id, entry, query, closeUrl, today, transferO
       <EntryContext id={entryId} revision={entry?.revision} query={query} />
       <div className="setting-row">
         <label htmlFor="entry-kind">{t.entryKind}</label>
-        <Dropdown id="entry-kind" name="kind" value={kind} onChange={setKind}
-          options={entryKinds.map((value) => ({ value, label: t[value] }))} />
+        {linked ? <><span>{t.expense}</span><input type="hidden" name="kind" value={kind} /></> : <Dropdown id="entry-kind" name="kind" value={kind} onChange={setKind}
+          options={entryKinds.map((value) => ({ value, label: t[value] }))} />}
       </div>
       <div className="setting-row">
         <label htmlFor="entry-name">{t.entryName}</label>
-        <input id="entry-name" name="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} required />
+        <input id="entry-name" name="name" readOnly={linked} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} required />
       </div>
       <div className="setting-row">
         <label htmlFor="entry-counterparty">{kind === "income" ? t.fromWhom : t.toWhom}</label>
-        <input id="entry-counterparty" name="counterparty" required maxLength={120} value={counterparty}
+        <input id="entry-counterparty" name="counterparty" readOnly={linked} required maxLength={120} value={counterparty}
           onChange={(event) => setCounterparty(event.target.value)} />
       </div>
-      <MoneyFields id="entry" locale={locale} label={t.amount} initial={entry} />
+      <MoneyFields id="entry" locale={locale} label={t.amount} initial={entry} fixedCurrency={entry?.payrollKey ? "UZS" : undefined} />
       <div className="setting-row">
         <label htmlFor="entry-date">{t.date}</label>
         <input id="entry-date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
       </div>
-      {transferOnly ? <input type="hidden" name="method" value="transfer" /> : <PaymentMethodFields id="entry-method" locale={locale} method={method} onChange={setMethod} initialComment={entry?.paymentComment} />}
+      {transferOnly ? <>
+        <input type="hidden" name="method" value="transfer" />
+        <div className="setting-row"><label htmlFor="entry-transfer-comment">{t.requestNote}</label>
+          <input id="entry-transfer-comment" name="paymentComment" defaultValue={entry?.paymentComment} maxLength={paymentCommentLimit} />
+        </div>
+      </> : <PaymentMethodFields id="entry-method" locale={locale} method={method} onChange={setMethod} initialComment={entry?.paymentComment} />}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link className="button-link button-secondary" href={closeUrl} replace scroll={false}>{t.cancel}</Link>

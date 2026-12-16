@@ -5,15 +5,16 @@ import { Dropdown } from "./dropdown";
 import { amountField, currencies, financeMoney, parseAmount, parseRate, paymentMethods, rateField, toUzsMinorUnits, type Currency } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 
-export function MoneyFields({ id, locale, label, initial, onEquivalent, name = "amount", onAmount }: {
+export function MoneyFields({ id, locale, label, initial, onEquivalent, name = "amount", onAmount, fixedCurrency }: {
   id: string; locale: Locale; label: string;
   initial?: { amount: string; currency?: Currency; usdRate?: number | null };
   name?: string;
+  fixedCurrency?: Currency;
   onAmount?: (amount: bigint | null, currency: Currency) => void;
   onEquivalent?: (amount: bigint | null) => void;
 }) {
   const t = messages[locale];
-  const [currency, setCurrency] = useState<Currency>(initial?.currency ?? (initial?.usdRate ? "USD" : "UZS"));
+  const [currency, setCurrency] = useState<Currency>(fixedCurrency ?? initial?.currency ?? (initial?.usdRate ? "USD" : "UZS"));
   const [amount, setAmount] = useState(initial ? amountField(initial.amount) : "");
   const [rate, setRate] = useState(initial?.usdRate ? rateField(initial.usdRate) : "");
   const equivalent = (value: string, exchange: string, selected: string) => {
@@ -25,7 +26,7 @@ export function MoneyFields({ id, locale, label, initial, onEquivalent, name = "
   const converted = equivalent(amount, rate, currency);
   const money = financeMoney(locale === "ru" ? "ru-RU" : "uz-Latn-UZ");
   return <>
-    <div className="setting-row"><label htmlFor={`${id}-currency`}>{t.currency}</label>
+    {fixedCurrency ? <input type="hidden" name="currency" value={fixedCurrency} /> : <div className="setting-row"><label htmlFor={`${id}-currency`}>{t.currency}</label>
       <Dropdown id={`${id}-currency`} name="currency" value={currency} options={currencies.map(value => ({ value, label: value }))}
         onChange={value => {
           const next = value === "USD" ? "USD" : "UZS";
@@ -33,7 +34,7 @@ export function MoneyFields({ id, locale, label, initial, onEquivalent, name = "
           onAmount?.(parseAmount(amount), next);
           onEquivalent?.(equivalent(amount, rate, next));
         }} />
-    </div>
+    </div>}
     <div className="setting-row"><label htmlFor={`${id}-amount`}>{label} ({currency})</label>
       <input id={`${id}-amount`} name={name} inputMode="decimal" required maxLength={15} value={amount}
         onChange={event => {

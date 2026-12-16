@@ -52,7 +52,7 @@ async function submitApproval({ request, account }: ApiInput) {
 export const writes: readonly Endpoint[] = [
   write("finance/save", ledgerCreators, "Create a ledger entry. Include revision to edit with approval. For USD include usdRate, the UZS price of one USD. With method other, paymentComment is optional.",
     JSON.stringify({ id, ...money, name: "Materials", kind: "expense", currency: "UZS", counterparty: "Supplier" }), f => saveEntry({}, f)),
-  write("finance/delete", ledgerCreators, "Delete a ledger entry with approval. Linked debt and scheduled expenses are managed through their original workflows.", reference, f => deleteEntry({}, f)),
+  write("finance/delete", ledgerCreators, "Delete a ledger entry with director approval. Treasurers can correct their own posted transfers, including linked planned payments, creditor payments, and payroll.", reference, f => deleteEntry({}, f)),
   write("finance/import", accountants, "Import an Excel workbook atomically. Duplicate workbooks are rejected. Limit 512 KiB and 1,000 rows.",
     "multipart/form-data: workbook=@finance.xlsx", f => importWorkbook({}, f), "workbook"),
   write("debts/import", accountants, "Import debt records atomically using the localized debt workbook template. Up to 1,000 rows and 512 KiB.",
