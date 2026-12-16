@@ -84,9 +84,9 @@ export function PaymentFilters({ query, locale, purposes, overdue }: {
   );
 }
 
-export function PaymentForm({ id, payment, query, today, locale, closeUrl }: {
+export function PaymentForm({ id, payment, query, today, locale, closeUrl, transferOnly = false }: {
   id: string; payment?: { purpose: string; payee: string; category: string; startDate?: string; dueDate: string; amount: string; usdRate?: number | null; paymentComment?: string; revision: number; method?: PaymentMethod };
-  query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
+  query: PaymentQuery; today: string; locale: Locale; closeUrl: string; transferOnly?: boolean;
 }) {
   const t = messages[locale];
   const [method, setMethod] = useState<string>(payment?.method ?? "");
@@ -120,7 +120,8 @@ export function PaymentForm({ id, payment, query, today, locale, closeUrl }: {
         <input id="payment-due" name="dueDate" type="date" required defaultValue={payment?.dueDate ?? today} />
       </div>
       <MoneyFields id="payment" locale={locale} label={t.amount} initial={payment} />
-      <PaymentMethodFields showAll id="planned-method" locale={locale} method={method} onChange={setMethod} initialComment={payment?.paymentComment} />
+      {transferOnly ? <input type="hidden" name="method" value="transfer" /> :
+        <PaymentMethodFields showAll id="planned-method" locale={locale} method={method} onChange={setMethod} initialComment={payment?.paymentComment} />}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
@@ -130,8 +131,8 @@ export function PaymentForm({ id, payment, query, today, locale, closeUrl }: {
   );
 }
 
-export function PaymentManagement({ id, revision, operation, query, today, locale, closeUrl, plannedMethod, plannedAmount, plannedComment, transferOnly = false }: {
-  id: string; plannedAmount?: { amount: string; usdRate?: number | null }; plannedComment?: string; plannedMethod?: PaymentMethod; transferOnly?: boolean; revision: number; operation: "register" | "delete"; query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
+export function PaymentManagement({ id, revision, operation, query, today, locale, closeUrl, plannedMethod, plannedAmount, plannedComment, hasInstallments = false, transferOnly = false }: {
+  id: string; plannedAmount?: { amount: string; usdRate?: number | null }; plannedComment?: string; plannedMethod?: PaymentMethod; hasInstallments?: boolean; transferOnly?: boolean; revision: number; operation: "register" | "delete"; query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
 }) {
   const t = messages[locale];
   const [method, setMethod] = useState<string>(transferOnly ? "transfer" : plannedMethod ?? "");
@@ -156,8 +157,8 @@ export function PaymentManagement({ id, revision, operation, query, today, local
           {transferOnly ? <input type="hidden" name="method" value="transfer" /> :
             <PaymentMethodFields showAll id="actual-payment-method" locale={locale} method={method} onChange={setMethod} initialComment={plannedComment} />}
         </>}
-        <p className="field-help worker-form-error">{t.paymentRegisterHelp}</p>
-      </> : <p className="worker-confirm">{t.paymentDeletePrompt}</p>}
+        <p className="field-help worker-form-error">{transferOnly ? t.paymentInstallmentHelp : t.paymentRegisterHelp}</p>
+      </> : <p className="worker-confirm">{hasInstallments ? t.paymentDeleteInstallmentsPrompt : t.paymentDeletePrompt}</p>}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
         <Link href={closeUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>

@@ -18,6 +18,7 @@ export type FuturePayment = {
   paymentComment?: string;
   registeredDate?: string;
   method?: PaymentMethod;
+  paidAmount?: Decimal128;
   postedToFinance?: true;
   splitAmounts?: { cash: Decimal128; transfer: Decimal128 };
   owner: string;
@@ -31,6 +32,18 @@ export type FuturePayment = {
 export const activePayments = { deletedAt: { $exists: false } } as const;
 
 export const editablePayments = { ...activePayments, postedToFinance: { $exists: false } } as const;
+
+export const pendingBankPayments = { ...editablePayments, method: "transfer", registeredDate: { $exists: false } } as const;
+
+export function paymentManagementFilter(actor: { _id: string; role: string }) {
+  return actor.role === "treasurer" ? pendingBankPayments : { ...editablePayments, owner: actor._id };
+}
+
+export function remainingPaymentAmount(payment: Pick<FuturePayment, "amount" | "paidAmount">) {
+  return BigInt(payment.amount.toString()) - BigInt(payment.paidAmount?.toString() ?? "0");
+}
+
+const remainingAmount = { $subtract: ["$amount", { $ifNull: ["$paidAmount", 0] }] };
 
 export function futurePayments() {
   return getDatabase().collection<FuturePayment>("future_payments");
@@ -95,7 +108,7 @@ export function countUrgentPayments(today: string, transferOnly = false) {
 export async function plannedPaymentSummary(today: string, category?: string, transferOnly = false) {
   const [summary] = await futurePayments().aggregate<{ total: Decimal128; overdue: number; dueSoon: number }>([
     { $match: { ...activePayments, registeredDate: { $exists: false }, ...(category ? { category: categoryPattern(category) } : {}), ...(transferOnly ? { method: "transfer" } : {}) } },
-    { $group: { _id: null, total: { $sum: "$amount" },
+    { $group: { _id: null, total: { $sum: remainingAmount },
       overdue: { $sum: { $cond: [{ $lt: ["$dueDate", today] }, 1, 0] } },
       dueSoon: { $sum: { $cond: [{ $and: [{ $gte: ["$dueDate", today] }, { $lte: ["$dueDate", paymentDeadlineIn(today, 3)] }] }, 1, 0] } },
     } },
@@ -129,7 +142,7 @@ export function listPaymentCategories(today: string) {
   const zero = Decimal128.fromString("0");
   return futurePayments().aggregate<{ _id: string; total: Decimal128; overdue: number }>([
     { $match: activePayments },
-    { $project: { name: "$category", total: { $cond: [{ $eq: [{ $type: "$registeredDate" }, "missing"] }, "$amount", zero] },
+    { $project: { name: "$category", total: { $cond: [{ $eq: [{ $type: "$registeredDate" }, "missing"] }, remainingAmount, zero] },
       overdue: { $cond: [{ $and: [{ $eq: [{ $type: "$registeredDate" }, "missing"] }, { $lt: ["$dueDate", today] }] }, 1, 0] } } },
     { $unionWith: { coll: paymentCategories().collectionName, pipeline: [{ $project: { name: 1, total: { $literal: zero }, overdue: { $literal: 0 } } }] } },
     { $group: { _id: "$name", total: { $sum: "$total" }, overdue: { $sum: "$overdue" } } },

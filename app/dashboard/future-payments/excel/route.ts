@@ -1,4 +1,4 @@
-import { findPayments, listPaymentCategories } from "@/lib/future-payment-data";
+import { findPayments, listPaymentCategories, remainingPaymentAmount } from "@/lib/future-payment-data";
 import { requireFinance } from "@/lib/finance-data";
 import { rateField, toUzsMinorUnits } from "@/lib/finance";
 import { excelMoney } from "@/lib/finance-excel";
@@ -27,6 +27,7 @@ export async function GET(request: Request) {
     { header: `${t.amount} (UZS)`, width: 22, style: { numFmt: "#,##0.00" } },
     { header: t.amount, width: 22 }, { header: t.usdRate, width: 20 },
     { header: t.paymentComment, width: 32 }, { header: t.paymentMethod, width: 23 }, { header: t.status, width: 18 }, { header: t.paymentActualDate, width: 20 },
+    { header: t.paymentPaidSoFar, width: 22 }, { header: t.paymentRemaining, width: 22 },
   ], workbookRows(findPayments(query, today), (payment) => {
     const source = payment.sourceAmount == null ? null : BigInt(payment.sourceAmount.toString());
     const amount = payment.usdRate && source !== null ? toUzsMinorUnits(source, payment.usdRate) : BigInt(payment.amount.toString());
@@ -35,6 +36,8 @@ export async function GET(request: Request) {
     payment.usdRate ? source === null ? null : excelMoney(source, "USD") : excelMoney(amount),
     payment.usdRate ? { value: Number(rateField(payment.usdRate)), numFmt: '#,##0.00## "UZS"' } : null, payment.paymentComment ?? "",
     payment.splitAmounts ? t.splitPayment : payment.method ? t[payment.method] : t.paymentMethodUnspecified, t[paymentStatus(payment, today)], payment.registeredDate ?? "",
+    excelMoney(payment.paidAmount ? BigInt(payment.paidAmount.toString()) : payment.registeredDate ? amount : BigInt(0)),
+    excelMoney(payment.registeredDate ? BigInt(0) : remainingPaymentAmount(payment)),
     ];
   }));
 }

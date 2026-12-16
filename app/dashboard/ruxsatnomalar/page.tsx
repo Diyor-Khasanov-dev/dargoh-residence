@@ -6,7 +6,7 @@ import { messages } from "@/lib/messages";
 import { supplyExpenses, visibleSupply } from "@/lib/supply-data";
 import { financeUrl, bankPath } from "@/lib/finance";
 import { debtUrl } from "@/lib/debts";
-import { paymentUrl } from "@/lib/future-payments";
+import { bankFuturePaymentsPath, paymentUrl } from "@/lib/future-payments";
 import { requestsUrl } from "@/lib/warehouse-requests";
 import { productUrl, warehousePath } from "@/lib/warehouse";
 import { supplyUrl } from "@/lib/supply";
@@ -52,7 +52,9 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
         const status = entry.status === "used" ? t.approvalUsed : available ? t.approvalApproved : t.permissionStale;
         const target = entry.scope === "finance" ? financeUrl(undefined, entry.id, actor.role === "treasurer" ? bankPath : undefined)
           : entry.scope === "debt" ? debtUrl(undefined, `${entry.operation}-${entry.id}`)
-          : entry.scope === "futurePayment" ? paymentUrl(undefined, `${entry.operation}-${entry.id}`)
+          : entry.scope === "futurePayment" ? (actor.role === "treasurer"
+            ? tableUrl(bankFuturePaymentsPath, { payment: `${entry.operation}-${entry.id}` })
+            : paymentUrl(undefined, `${entry.operation}-${entry.id}`))
           : entry.scope === "request" ? requestsUrl(1, entry.id)
           : entry.scope === "payrollWorker" ? tableUrl(payrollPath, { worker: entry.id, roster: entry.operation })
           : entry.scope === "factory" ? tableUrl(warehousePath, { factory: entry.id, operation: `factory-${entry.operation}` })

@@ -15,8 +15,8 @@ import { activeRequest, unassignedRequest, warehouseRequests } from "@/lib/reque
 import { requestsPath } from "@/lib/warehouse-requests";
 import { activeDebt, debts } from "@/lib/debt-data";
 import { debtsPath } from "@/lib/debts";
-import { editablePayments, futurePayments } from "@/lib/future-payment-data";
-import { futurePaymentsPath } from "@/lib/future-payments";
+import { paymentManagementFilter, futurePayments } from "@/lib/future-payment-data";
+import { bankFuturePaymentsPath, futurePaymentsPath } from "@/lib/future-payments";
 import { factories } from "@/lib/warehouse-factories";
 import { activePayrollWorker, payrollWorkers } from "@/lib/payroll-data";
 import { payrollPath } from "@/lib/payroll";
@@ -32,8 +32,8 @@ export async function requestApproval(input: ApprovalTarget, reason: unknown): P
   const target = input && parseApprovalTarget(input);
   if (!target) return { error: "checkFields" };
 
-  const account = target.scope === "finance" ? await requireLedger()
-    : (target.scope === "debt" || target.scope === "futurePayment" || target.scope === "payrollWorker") ? await requireAccountant()
+  const account = (target.scope === "finance" || target.scope === "futurePayment") ? await requireLedger()
+    : (target.scope === "debt" || target.scope === "payrollWorker") ? await requireAccountant()
     : target.scope === "supply" ? await requireSupplier() : await requireWarehouseman();
   if (account.role === "director") return { error: "checkFields" };
   const comment = typeof reason === "string" ? reason.trim() : "";
@@ -81,7 +81,7 @@ export async function requestApproval(input: ApprovalTarget, reason: unknown): P
       }
     } else if (target.scope === "futurePayment") {
       const payment = await futurePayments().findOne({
-        _id: target.id, owner: account._id, revision: target.revision, ...editablePayments,
+        _id: target.id, revision: target.revision, ...paymentManagementFilter(account),
       });
       title = payment ? `${payment.purpose} · ${payment.payee}` : undefined;
       if (payment) {
@@ -89,6 +89,7 @@ export async function requestApproval(input: ApprovalTarget, reason: unknown): P
         field("paymentEndDate", payment.dueDate);
         field("paymentCategory", payment.category);
         field("amount", amount(payment.sourceAmount ?? payment.amount, payment.usdRate ? "USD" : "UZS"));
+        if (payment.paidAmount) field("paymentPaidSoFar", amount(payment.paidAmount));
         field("paymentComment", payment.paymentComment);
       }
     } else if (target.scope === "request") {
@@ -162,7 +163,10 @@ function revalidateApprovalViews(scope: ApprovalTarget["scope"]) {
   if (scope === "request") revalidatePath(requestsPath);
   else if (scope === "debt") revalidatePath(debtsPath);
   else if (scope === "payrollWorker") revalidatePath(payrollPath);
-  else if (scope === "futurePayment") revalidatePath(futurePaymentsPath);
+  else if (scope === "futurePayment") {
+    revalidatePath(futurePaymentsPath);
+    revalidatePath(bankFuturePaymentsPath);
+  }
   else if (scope === "finance") {
     revalidatePath(financePath);
     revalidatePath(bankPath);
