@@ -21,6 +21,10 @@ export function unreadPermissions(recipientId: string): Filter<Approval> {
   return { ...grantedPermissions(recipientId), supplierReadAt: { $exists: false } };
 }
 
+export function countGrantedPermissions(recipientId: string) {
+  return approvals().countDocuments(grantedPermissions(recipientId));
+}
+
 export function countUnreadPermissions(recipientId: string) {
   return approvals().countDocuments(unreadPermissions(recipientId));
 }

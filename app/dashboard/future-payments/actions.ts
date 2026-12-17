@@ -65,7 +65,7 @@ export async function saveFuturePayment(query: PaymentQuery, _previous: State, f
         const filter = { _id: id, ...paymentManagementFilter(actor), revision, category: submittedCategory };
         const payment = await futurePayments().findOne(filter, { session });
         if (!payment) return "paymentChanged";
-        if (payment.paidAmount && (method !== "transfer" || amount.uzs <= BigInt(payment.paidAmount.toString()))) return "paymentBelowPaid";
+        if (payment.paidAmount && ((treasury && method !== "transfer") || amount.uzs <= BigInt(payment.paidAmount.toString()))) return "paymentBelowPaid";
         const update = await futurePayments().updateOne(filter, {
           $set: { ...fields, updatedAt: now }, $inc: { revision: 1 },
         }, { session });
@@ -137,15 +137,16 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
         const installmentId = `${id}:installment:${target.revision}`;
         const prior = await financeEntries().findOne({ _id: installmentId, createdBy: actor._id }, { session });
         if (prior) {
-          return prior.date === registeredDate && prior.method === method && !split &&
+          return prior.date === registeredDate && prior.method === (split ? "cash" : method) &&
+            (portions ? prior.amount.toString() === portions.cash.toString() && Boolean(await financeEntries().findOne({ _id: `${installmentId}:transfer`, amount: Decimal128.fromString(portions.transfer.toString()) }, { session })) : true) &&
             (!actual || (prior.amount.toString() === actual.amount.toString() && prior.usdRate === actual.usdRate));
         }
 
         const pending = await futurePayments().findOne({ ...target, registeredDate: { $exists: false } }, { session });
-        if (treasury || pending?.paidAmount) {
-          if (!pending || pending.method !== "transfer" || method !== "transfer" || split) return false;
+        if (pending || treasury) {
+          if (!pending || (treasury && pending.method !== "transfer")) return false;
           const remaining = remainingPaymentAmount(pending);
-          const installment = actual?.uzs ?? remaining;
+          const installment = portions?.total ?? actual?.uzs ?? remaining;
           if (installment <= 0 || installment > remaining) return "paymentAboveRemaining" as const;
           const paidAmount = Decimal128.fromString((BigInt(pending.paidAmount?.toString() ?? "0") + installment).toString());
           const result = await futurePayments().updateOne(target, {
@@ -156,11 +157,15 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
           if (!result.matchedCount) return false;
           const usdRate = actual ? actual.usdRate : pending.paidAmount ? null : pending.usdRate;
           const ledgerAmount = actual ? actual.amount : pending.paidAmount ? remaining : BigInt((pending.sourceAmount ?? pending.amount).toString());
-          await financeEntries().insertOne({
-            _id: installmentId, futurePaymentId: id, name: pending.purpose, counterparty: pending.payee, method, paymentComment,
-            amount: Decimal128.fromString(ledgerAmount.toString()), usdRate, currency: usdRate ? "USD" : "UZS",
-            kind: "expense", date: registeredDate, revision: 0, createdAt: now, updatedAt: now, createdBy: actor._id, updatedBy: actor._id,
-          }, { session });
+          const legs = portions ? kassaMethods.map((method, index) => ({
+            _id: index ? `${installmentId}:transfer` : installmentId, method,
+            amount: Decimal128.fromString(portions[method].toString()), usdRate: null,
+          })) : [{ _id: installmentId, method, amount: Decimal128.fromString(ledgerAmount.toString()), usdRate }];
+          await financeEntries().insertMany(legs.map(leg => ({
+            ...leg, futurePaymentId: id, name: pending.purpose, counterparty: pending.payee, paymentComment,
+            currency: leg.usdRate ? "USD" as const : "UZS" as const, kind: "expense" as const,
+            date: registeredDate, revision: 0, createdAt: now, updatedAt: now, createdBy: actor._id, updatedBy: actor._id,
+          })), { session });
           await recordActivity(actor, { area: "finance", change: "activityCreated", title: pending.purpose }, session);
           return true;
         }

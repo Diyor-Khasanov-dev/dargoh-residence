@@ -163,7 +163,7 @@ export function PaymentManagement({ id, revision, operation, query, today, local
         {afterPayment !== null && <p className="field-help worker-form-error" role="status">
           {afterPayment < 0 ? t.paymentAboveRemaining : `${t.paymentRemaining} · ${money(afterPayment)}`}
         </p>}
-        <p className="field-help worker-form-error">{transferOnly ? t.paymentInstallmentHelp : t.paymentRegisterHelp}</p>
+        <p className="field-help worker-form-error">{installmentLimit || transferOnly ? t.paymentInstallmentHelp : t.paymentRegisterHelp}</p>
       </> : <p className="worker-confirm">{hasInstallments ? t.paymentDeleteInstallmentsPrompt : t.paymentDeletePrompt}</p>}
       {state.error && <p className="form-error worker-form-error" role="alert">{t[state.error]}</p>}
       <div className="account-actions">
