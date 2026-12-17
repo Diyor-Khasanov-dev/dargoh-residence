@@ -155,7 +155,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
           <ApprovalGate key={`${mode}-${payment.revision}`} status={approval} target={target} locale={locale}>
             {target.operation === "edit"
               ? <PaymentForm id={payment._id} query={query} today={today} locale={locale} closeUrl={detailUrl}
-                  transferOnly={Boolean(payment.paidAmount)} payment={{ purpose: payment.purpose, payee: payment.payee, category: payment.category, startDate: payment.startDate, dueDate: payment.dueDate, amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate, paymentComment: payment.paymentComment, revision: payment.revision, method: payment.method }} />
+                  payment={{ purpose: payment.purpose, payee: payment.payee, category: payment.category, startDate: payment.startDate, dueDate: payment.dueDate, amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate, paymentComment: payment.paymentComment, revision: payment.revision, method: payment.method }} />
               : <PaymentManagement id={payment._id} revision={payment.revision} operation="delete" hasInstallments={Boolean(payment.paidAmount)} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
           </ApprovalGate>
           {approval !== "approved" && <div className="account-actions">
@@ -164,9 +164,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
         </>}
         {payment && canRegister && mode === "register" && <PaymentManagement id={payment._id} revision={payment.revision}
           operation="register" plannedMethod={payment.method} plannedComment={payment.paymentComment}
-          transferOnly={Boolean(payment.paidAmount)}
-          plannedAmount={payment.paidAmount ? { amount: remainingPaymentAmount(payment).toString() }
-            : { amount: (payment.sourceAmount ?? payment.amount).toString(), usdRate: payment.usdRate }} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
+          installmentLimit={remainingPaymentAmount(payment).toString()} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
       </RouteDialog>}
     </section>
   );
