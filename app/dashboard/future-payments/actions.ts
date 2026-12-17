@@ -1,6 +1,5 @@
 "use server";
 
-import { directorAccountId } from "@/lib/director.mjs";
 import { Decimal128, MongoServerError } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { completeMutation } from "@/lib/mutation-result";
@@ -121,7 +120,7 @@ export async function manageFuturePayment(query: PaymentQuery, operation: "regis
     usdRate: actual.usdRate,
   } : {};
   const now = new Date();
-  const identity = { _id: id, ...(treasury ? {} : { owner: operation === "register" && actor.role === "accountant" ? { $in: [actor._id, directorAccountId] } : actor._id }), ...activePayments };
+  const identity = { _id: id, ...(treasury || (operation === "register" && actor.role === "accountant") ? {} : { owner: actor._id }), ...activePayments };
   const target = { ...identity, ...editablePayments, revision: Number(revision) };
   try {
     if (operation === "delete") {

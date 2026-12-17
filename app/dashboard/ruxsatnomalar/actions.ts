@@ -3,12 +3,9 @@
 import { approvals } from "@/lib/approval-data";
 import { requirePermissionRecipient, unreadPermissions } from "@/lib/permission-inbox";
 
-export async function markPermissionsRead(through: number) {
+export async function markPermissionRead(id: string) {
   const actor = await requirePermissionRecipient();
-  const now = new Date();
-  if (!Number.isSafeInteger(through) || through < 0 || through > now.valueOf()) return;
-  await approvals().updateMany({
-    ...unreadPermissions(actor._id),
-    $or: [{ decidedAt: { $lte: new Date(through) } }, { decidedAt: { $exists: false } }],
-  }, { $set: { supplierReadAt: now } });
+  if (typeof id !== "string" || id.length > 500) throw new Error("Invalid permission");
+  await approvals().updateOne({ ...unreadPermissions(actor._id), _id: id },
+    { $set: { supplierReadAt: new Date() } });
 }

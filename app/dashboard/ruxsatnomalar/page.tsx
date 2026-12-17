@@ -13,7 +13,7 @@ import { supplyUrl } from "@/lib/supply";
 import { requirePermissionRecipient, listGrantedPermissions, permissionStillAvailable } from "@/lib/permission-inbox";
 import { payrollPath } from "@/lib/payroll";
 import { tablePage, tableUrl } from "@/lib/table-query";
-import { MarkPermissionsRead } from "./mark-read";
+import { MarkPermissionRead } from "./mark-read";
 
 const pageSize = 25;
 
@@ -29,7 +29,7 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
   const date = new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "uz-Latn-UZ", {
     dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tashkent",
   });
-  const { entries, through } = await listGrantedPermissions(actor._id, (page - 1) * pageSize, pageSize + 1);
+  const { entries } = await listGrantedPermissions(actor._id, (page - 1) * pageSize, pageSize + 1);
   const visible = entries.slice(0, pageSize);
   const [availability, supplies] = await Promise.all([Promise.all(visible.map(entry => permissionStillAvailable(entry, actor))), supplyExpenses().find(
     { ...visibleSupply(actor), supplierId: actor._id, _id: { $in: visible.filter(entry => entry.scope === "supply").map(entry => entry.id) } },
@@ -38,7 +38,6 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
   const revisions = new Map(supplies.map(record => [record._id, record.revision]));
 
   return <section aria-labelledby="supplier-permissions-heading">
-    <MarkPermissionsRead through={through} />
     <header className="dashboard-heading">
       <div>
         <h1 id="supplier-permissions-heading">{t.supplierPermissions}</h1>
@@ -70,6 +69,7 @@ export default async function SupplierPermissionsPage({ searchParams }: PageProp
             {entry.reason && <div className="approval-reason"><strong>{t.approvalReason}</strong><p>{entry.reason}</p></div>}
           </div>
           <div className="supplier-permission-actions">
+            <MarkPermissionRead id={entry._id} read={Boolean(entry.supplierReadAt)} locale={locale} />
             <span className="worker-status" data-status={available ? "active" : "scheduled"}>{status}</span>
             {target && (entry.scope === "supply" || available) && <Link className={`button-link ${available ? "button-primary" : "button-secondary"}`}
               href={target} prefetch={false}>{entry.scope === "supply" ? t.openPermissionSupply : t.openPermissionRecord}</Link>}
