@@ -1,4 +1,3 @@
-import { directorAccountId } from "@/lib/director.mjs";
 import { FilterPanel, TableChoices } from "@/app/ui/table-controls";
 import { randomUUID } from "node:crypto";
 import { CalendarClock, Download, Plus } from "lucide-react";
@@ -50,7 +49,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
   if (payment && !query.category) redirect(paymentUrl({ ...query, category: payment.category }, selection ?? undefined));
   if (payment && query.category.toLowerCase() !== payment.category.toLowerCase()) notFound();
   const canRegister = Boolean(payment && !payment.postedToFinance && !payment.registeredDate &&
-    (payment.owner === actor._id || (accountant && payment.owner === directorAccountId)));
+    (payment.owner === actor._id || accountant));
   const canManage = accountant && payment?.owner === actor._id && !payment.postedToFinance;
   if (selection && !adding && (!payment || (mode === "register" ? !canRegister : mode !== "view" && !canManage))) redirect(listUrl);
 
@@ -162,7 +161,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
             <Link href={detailUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
           </div>}
         </>}
-        {payment && canRegister && mode === "register" && <PaymentManagement id={payment._id} revision={payment.revision}
+        {payment && canRegister && mode === "register" && <PaymentManagement key={`register-${payment._id}-${payment.revision}`} id={payment._id} revision={payment.revision}
           operation="register" plannedMethod={payment.method} plannedComment={payment.paymentComment}
           installmentLimit={remainingPaymentAmount(payment).toString()} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
       </RouteDialog>}
