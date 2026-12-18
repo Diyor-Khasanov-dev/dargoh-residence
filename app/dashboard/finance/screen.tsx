@@ -57,7 +57,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
     listFinanceLedger(query, pageSize, locale, legacyUsdRate, transferOnly, account.role === "treasurer" ? account._id : undefined),
     financeSummaryData(query, legacyUsdRate, transferOnly),
     selection && isFinanceEntryId(selection) ? findFinance(selection, legacyUsdRate, transferOnly) : null,
-    snapshotDate ? financeTotals(financeSummaryBounds({ period: "all", end: snapshotDate }, today), legacyUsdRate, false, { method: "other" }) : null,
+    snapshotDate ? financeTotals(financeSummaryBounds({ period: "all", end: snapshotDate }, today), legacyUsdRate, false) : null,
     cardBounds ? financeTotals(cardBounds, legacyUsdRate) : null,
   ]);
   if (entry && (treasury
@@ -83,6 +83,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   const { totals, opening, filteredTotals } = summary;
   const displaySummary = (key: "income" | "expense" | "balance", methods: readonly PaymentMethod[]) =>
     financeSummary(treasury ? filteredTotals : cardTotals ?? totals, key, methods);
+  const kassaBalance = (methods: readonly PaymentMethod[]) => money(financeSummary(historicalTotals ?? totals, "balance", methods, opening));
   const currentBalance = (methods: readonly PaymentMethod[]) => money(financeSummary(totals, "balance", methods, opening));
   const cardBalance = (method: PaymentMethod) => cardTotals ? money(displaySummary("balance", [method])) : currentBalance([method]);
   const balanceLabel = cardBounds ? t.financePeriodMovement : t.financeCurrentBalance;
@@ -92,7 +93,7 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
     { key: "expense", icon: ArrowUpRight },
     { key: "balance", icon: WalletCards },
   ] as const;
-  const displayedTotals = [totals.cash, totals.transfer, (historicalTotals ?? totals).other, ...Object.values(cardTotals ?? {})];
+  const displayedTotals = [totals.cash, totals.transfer, ...Object.values(historicalTotals ?? totals), ...Object.values(cardTotals ?? {})];
   const hasUnratedEntries = displayedTotals.some(({ income, expense }) => income.missingRates || expense.missingRates);
 
   return (
@@ -169,9 +170,9 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
           ))}
           <article className="finance-card finance-method-kassa" data-payment-balance="kassa">
             <div className="finance-card-heading"><WalletCards size={19} aria-hidden="true" /><h3>{t.financeKassa}</h3></div>
-            <p className="finance-total">{currentBalance(kassaMethods)}</p>
-            <p className="field-help finance-method-caption">{t.financeCurrentBalance}</p>
-            <dl>{kassaMethods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{currentBalance([method])}</dd></div>)}</dl>
+            <p className="finance-total">{kassaBalance(kassaMethods)}</p>
+            <p className="field-help finance-method-caption">{snapshotDate ? `${t.financeBalanceAsOf} · ${dateFormat.format(new Date(snapshotDate))}` : t.financeCurrentBalance}</p>
+            <dl>{kassaMethods.map(method => <div key={method}><dt>{t[method]}</dt><dd>{kassaBalance([method])}</dd></div>)}</dl>
           </article>
           <article className="finance-card finance-method-other" data-payment-balance="other">
             <div className="finance-card-heading"><h3>{t.other}</h3></div>
