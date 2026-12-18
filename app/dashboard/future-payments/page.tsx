@@ -101,7 +101,7 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
       }))} />
       {entries.length ? <div className="records-table-wrap" role="region" aria-label={t.futurePayments} tabIndex={0}>
         <table className="records-table" role="table">
-          <thead role="rowgroup"><tr role="row">{[t.paymentPurpose, t.paymentCategory, t.paymentPeriod, t.amount, t.paymentMethod, t.status].map((label) =>
+          <thead role="rowgroup"><tr role="row">{[t.paymentPurpose, t.paymentCategory, t.paymentPeriod, t.amount, t.paymentMethod, t.status, t.paymentRegister].map((label) =>
             <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
           <tbody role="rowgroup">{entries.slice(0, size).map((entry) => {
             const status = paymentStatus(entry, today);
@@ -117,6 +117,8 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
               <td role="cell"><span className="record-mobile-label" aria-hidden="true">{t.status}</span>
                 <span className="worker-status" data-status={status === "paymentOverdue" ? "blocked" : status === "paymentRegistered" ? "active" : "scheduled"}>{t[status]}</span>
               </td>
+              <td role="cell">{!entry.postedToFinance && !entry.registeredDate && (accountant || entry.owner === actor._id) &&
+                <Link href={paymentUrl(query, `register-${entry._id}`)} scroll={false} className="button-link button-primary">{t.paymentRegister}</Link>}</td>
             </tr>;
           })}</tbody>
         </table>
@@ -161,9 +163,14 @@ export default async function FuturePaymentsPage({ searchParams }: PageProps<"/d
             <Link href={detailUrl} replace scroll={false} className="button-link button-secondary">{t.cancel}</Link>
           </div>}
         </>}
-        {payment && canRegister && mode === "register" && <PaymentManagement key={`register-${payment._id}-${payment.revision}`} id={payment._id} revision={payment.revision}
+        {payment && canRegister && mode === "register" && <>
+          <dl className="account-summary">
+            <div><dt>{t.paymentPurpose}</dt><dd>{payment.purpose}</dd></div>
+            <div><dt>{t.paymentRemaining}</dt><dd className="outstanding-balance">{money(remainingPaymentAmount(payment))}</dd></div>
+          </dl>
+          <PaymentManagement key={`register-${payment._id}-${payment.revision}`} id={payment._id} revision={payment.revision}
           operation="register" plannedMethod={payment.method} plannedComment={payment.paymentComment}
-          installmentLimit={remainingPaymentAmount(payment).toString()} query={query} today={today} locale={locale} closeUrl={detailUrl} />}
+          installmentLimit={remainingPaymentAmount(payment).toString()} query={query} today={today} locale={locale} closeUrl={detailUrl} /></>}
       </RouteDialog>}
     </section>
   );
