@@ -42,11 +42,15 @@ async function registerMovement<T extends Movement>(movement: T, session: Client
   }
 }
 
-export async function appendStock(name: { name: string; nameKey: string }, unit: Unit, movement: Movement, session: ClientSession, factor = "", targetUnit = "", factoryId?: string, automaticRegistration = false):
+export async function appendStock(name: { name: string; nameKey: string }, unit: Unit, movement: Movement, session: ClientSession, factor = "", targetUnit = "", factoryId?: string, automaticRegistration = false, stockProductId?: string):
   Promise<{ error: MessageKey } | { productId: string; added: boolean; created: boolean; name: string }> {
   const products = warehouseProducts();
   const nameKey = scopedProductKey(name.nameKey, factoryId);
-  const product = await products.findOne({ nameKey }, { session });
+  const scope = factoryId ? { factoryId } : { factoryId: { $exists: false } };
+  const product = await products.findOne(stockProductId
+    ? { _id: stockProductId, ...scope }
+    : factoryId ? { "nameKey.factoryId": factoryId, "nameKey.product": name.nameKey, ...scope } : { nameKey, ...scope }, { session });
+  if (stockProductId && (!product || product.name.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase() !== name.nameKey)) return { error: "warehouseChanged" };
   if (!product) {
     if (movement.kind === "issue") return { error: "unknownStockProduct" };
     const stockUnit = factor ? units.find((candidate) => candidate === targetUnit) : unit;
@@ -67,9 +71,6 @@ export async function appendStock(name: { name: string; nameKey: string }, unit:
   }
 
   const existing = product.movements.find(entry => entry.id === movement.id);
-  if (movement.opening && !existing) {
-    return { error: "duplicateProduct" };
-  }
   const normalized = stockQuantity(movement.quantity, unit, product.unit ?? "pieces", factor, targetUnit);
   if ("error" in normalized) return normalized;
   const stored = { ...movement, ...normalized };

@@ -139,6 +139,7 @@ export function MovementForm({ locale, id, closeUrl, product, movement, page, su
 
   return (
     <form action={action} onSubmit={submit} className="account-panel worker-form" aria-busy={pending}>
+      {!movement && product && <input type="hidden" name="stockProductId" value={product._id} />}
       {movement && product && <TargetFields id={product._id} revision={product.revision} page={page} />}
       {factoryId && <input type="hidden" name="factoryId" value={factoryId} />}
       <input type="hidden" name="movementId" value={movementId} />
