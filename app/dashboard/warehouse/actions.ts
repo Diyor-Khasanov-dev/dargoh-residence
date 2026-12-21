@@ -132,6 +132,8 @@ async function recordMovement(form: FormData, opening: boolean): Promise<State> 
   const account = await requireWarehouseman();
   const movementId = text(form, "movementId");
   const factoryId = text(form, "factoryId");
+  const stockProductId = text(form, "stockProductId");
+  if (stockProductId && !isWarehouseId(stockProductId)) return { error: "checkFields" };
   const name = productName(text(form, "name"));
   const kind = opening ? "receipt" : movementKinds.find((value) => value === form.get("kind"));
   const unit = units.find((value) => value === form.get("unit"));
@@ -152,7 +154,7 @@ async function recordMovement(form: FormData, opening: boolean): Promise<State> 
     if (!opening) await ensureRegistrationSequence();
     const result = await stockTransaction(async (dbSession) => {
       const result = await appendStock(name, unit, movement, dbSession, opening ? "" : text(form, "factor"),
-        opening ? "" : text(form, "conversionUnit"), factoryId || undefined, !opening);
+        opening ? "" : text(form, "conversionUnit"), factoryId || undefined, !opening, stockProductId || undefined);
       if ("error" in result) return result;
       if (result.added) await recordActivity(account, {
         area: "warehouse", change: result.created ? "activityMinimumRequired" : "activityCreated", title: result.name, productId: result.productId,
