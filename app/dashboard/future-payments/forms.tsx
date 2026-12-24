@@ -154,8 +154,8 @@ export function PaymentManagement({ id, revision, operation, query, today, local
         <div className="setting-row"><label htmlFor="payment-registered-date">{t.paymentActualDate}</label>
           <input id="payment-registered-date" name="registeredDate" type="date" required defaultValue={today} max={today} />
         </div>
-        {!transferOnly && <SplitPaymentToggle locale={locale} checked={split} onChange={setSplit} />}
-        {split ? <SplitPaymentAmounts locale={locale} /> : <>
+        {!transferOnly && <SplitPaymentToggle locale={locale} checked={split} onChange={value => { setSplit(value); setEquivalent(null); }} />}
+        {split ? <SplitPaymentAmounts locale={locale} onTotal={setEquivalent} /> : <>
           <MoneyFields id="actual-payment" locale={locale} label={installmentLimit ? t.paymentInstallmentAmount : t.amount} initial={plannedAmount} onEquivalent={installmentLimit ? setEquivalent : undefined} />
           {transferOnly ? <input type="hidden" name="method" value="transfer" /> :
             <PaymentMethodFields showAll id="actual-payment-method" locale={locale} method={method} onChange={setMethod} initialComment={plannedComment} />}
