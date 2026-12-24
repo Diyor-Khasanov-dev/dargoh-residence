@@ -1,4 +1,7 @@
-import { kassaMethods } from "@/lib/finance";
+"use client";
+
+import { useState } from "react";
+import { parseAmount, kassaMethods } from "@/lib/finance";
 import { messages, type Locale } from "@/lib/messages";
 
 export function SplitPaymentToggle({ locale, checked, onChange }: {
@@ -10,11 +13,18 @@ export function SplitPaymentToggle({ locale, checked, onChange }: {
   </div>;
 }
 
-export function SplitPaymentAmounts({ locale }: { locale: Locale }) {
+export function SplitPaymentAmounts({ locale, onTotal }: { locale: Locale; onTotal?: (total: bigint | null) => void }) {
+  const [amounts, setAmounts] = useState({ cash: "", transfer: "" });
   const t = messages[locale];
   return <>{kassaMethods.map(method => <div key={method} className="setting-row">
     <label htmlFor={`split-${method}`}>{t[method]} (UZS)</label>
     <input id={`split-${method}`} name={`${method}Amount`} inputMode="decimal" required maxLength={15}
+      value={amounts[method]} onChange={event => {
+        const next = { ...amounts, [method]: event.target.value };
+        setAmounts(next);
+        const cash = parseAmount(next.cash), transfer = parseAmount(next.transfer);
+        onTotal?.(cash !== null && transfer !== null ? cash + transfer : null);
+      }}
       pattern="[0-9]{1,12}([.,][0-9]{1,2})?" />
   </div>)}</>;
 }
