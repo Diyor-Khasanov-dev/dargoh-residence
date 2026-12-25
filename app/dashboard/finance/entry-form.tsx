@@ -46,7 +46,7 @@ export function EntryForm({ locale, id, entry, query, closeUrl, today, transferO
   const [method, setMethod] = useState<string>(entry?.method ?? query.method ?? "cash");
   const [counterparty, setCounterparty] = useState(entry?.counterparty ?? "");
   const [name, setName] = useState(entry?.name ?? "");
-  const linked = Boolean(transferOnly && (entry?.futurePaymentId || entry?.creditorPayment || entry?.payrollKey));
+  const linked = Boolean(entry?.futurePaymentId || entry?.creditorPayment || entry?.payrollKey);
   const [date, setDate] = useState(entry?.date ?? today);
 
   function submit(event: FormEvent<HTMLFormElement>) {

@@ -63,9 +63,6 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
   if (entry && (treasury
     ? !await financeEntries().findOne({ _id: entry._id, ...await financeMutationFilter(account) }, { projection: { _id: 1 } })
     : entry.treasury)) redirect(closeUrl);
-  if (!treasury && entry?.futurePaymentId) redirect(paymentUrl(undefined, entry.futurePaymentId));
-  if (!treasury && entry?.creditorPayment) redirect(creditorUrl(entry.creditorPayment));
-  if (!treasury && entry?.payrollKey) redirect(closeUrl);
   if (entry?.debtId) redirect(debtUrl(undefined, entry.debtId));
   if (selection && !adding && !importOpen && !entry) redirect(closeUrl);
   const editTarget = entry ? { scope: "finance" as const, id: entry._id, revision: entry.revision, operation: "edit" as const } : null;
@@ -211,15 +208,15 @@ export async function FinanceScreen({ searchParams, treasury = false }: { search
                     <td role="cell" className="ledger-number"><span className="record-mobile-label" aria-hidden="true">№</span>{(query.page - 1) * pageSize + index + 1}</td>
                     <th scope="row" role="rowheader">
                       {!treasury && item.futurePaymentId ? <>
-                        <Link href={paymentUrl(undefined, item.futurePaymentId)} className="worker-name-link">{item.name}</Link>
+                        <Link href={canEdit ? url(query, item._id) : paymentUrl(undefined, item.futurePaymentId)} className="worker-name-link">{item.name}</Link>
                         <small className="field-help finance-entry-rate">{t.futurePayments}</small>
                       </> : !treasury && item.creditorPayment ? <>
-                        <Link href={creditorUrl(item.creditorPayment)} className="worker-name-link">{item.name}</Link>
+                        <Link href={canEdit ? url(query, item._id) : creditorUrl(item.creditorPayment)} className="worker-name-link">{item.name}</Link>
                         <small className="field-help finance-entry-rate">{t.creditorPaymentRow}</small>
                       </> : !treasury && item.debtId ? <>
                         <Link href={debtUrl(undefined, item.debtId)} className="worker-name-link">{item.name}</Link>
                         <small className="field-help finance-entry-rate">{t.activityDebtPaid}</small>
-                      </> : item.treasury && !transferOnly ? <>{item.name}<small className="field-help finance-entry-rate">{t.treasurer}</small></> : canEdit && (treasury ? item.editableByTreasurer : !item.payrollKey && !item.treasury) ? <Link id={`finance-trigger-${item._id}`} href={url(query, item._id)} scroll={false} className="worker-name-link">
+                      </> : item.treasury && !transferOnly ? <>{item.name}<small className="field-help finance-entry-rate">{t.treasurer}</small></> : canEdit && (treasury ? item.editableByTreasurer : !item.treasury) ? <Link id={`finance-trigger-${item._id}`} href={url(query, item._id)} scroll={false} className="worker-name-link">
                         <span className="worker-name">{item.name}</span><ChevronRight size={15} aria-hidden="true" />
                       </Link> : item.name}
                     </th>

@@ -44,11 +44,10 @@ const sortOrders: Record<Exclude<FinanceSort, "largest" | "smallest">, Sort> = {
 };
 
 export const financeVisible = { deletedAt: { $exists: false } } as const;
-const financeUnlinked = { ...financeVisible, debtId: { $exists: false }, creditorPayment: { $exists: false }, futurePaymentId: { $exists: false }, payrollKey: { $exists: false } } as const;
 
 export async function financeMutationFilter(actor: { _id: string; role: string }): Promise<Filter<FinanceRecord>> {
   if (actor.role === "treasurer") return { ...financeVisible, debtId: { $exists: false }, method: "transfer", createdBy: actor._id };
-  if (actor.role === "accountant") return { ...financeUnlinked, treasury: { $ne: true }, createdBy: { $nin: [...await treasuryActors()] } };
+  if (actor.role === "accountant") return { ...financeVisible, debtId: { $exists: false }, treasury: { $ne: true }, createdBy: { $nin: [...await treasuryActors()] } };
   return { _id: { $in: [] } };
 }
 

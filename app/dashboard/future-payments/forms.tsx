@@ -131,11 +131,11 @@ export function PaymentForm({ id, payment, query, today, locale, closeUrl, trans
   );
 }
 
-export function PaymentManagement({ id, revision, operation, query, today, locale, closeUrl, plannedMethod, plannedAmount, plannedComment, installmentLimit, hasInstallments = false, transferOnly = false }: {
+export function PaymentManagement({ id, revision, operation, query, today, locale, closeUrl, plannedAmount, plannedComment, installmentLimit, hasInstallments = false, transferOnly = false }: {
   id: string; plannedAmount?: { amount: string; usdRate?: number | null }; plannedComment?: string; plannedMethod?: PaymentMethod; installmentLimit?: string; hasInstallments?: boolean; transferOnly?: boolean; revision: number; operation: "register" | "delete"; query: PaymentQuery; today: string; locale: Locale; closeUrl: string;
 }) {
   const t = messages[locale];
-  const [method, setMethod] = useState<string>(transferOnly ? "transfer" : plannedMethod ?? "");
+  const [method, setMethod] = useState<string>(transferOnly ? "transfer" : "");
   const [split, setSplit] = useState(false);
   const [equivalent, setEquivalent] = useState<bigint | null>(null);
   const afterPayment = installmentLimit !== undefined && equivalent !== null ? BigInt(installmentLimit) - equivalent : null;
