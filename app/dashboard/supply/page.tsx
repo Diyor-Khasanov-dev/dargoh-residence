@@ -56,7 +56,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   const choosingSeller = canEdit && (wantsAdd || selection === "seller-new");
   const browseSellers = !selection && (params.view === "sellers" ||
     (director && params.view !== "all" && !q && !order && !status && !start && !end));
-  if (canBrowseSellers && !seller && (choosingSeller || browseSellers)) {
+  if (canBrowseSellers && (canEdit && params.view === "sellers" && !selection || !seller && (choosingSeller || browseSellers))) {
     return <SupplySellerDirectory supplierId={canEdit ? actor._id : undefined} locale={locale} page={page}
       adding={canEdit && selection === "seller-new"} purchasing={wantsAdd} request={requestedPurchase} />;
   }
@@ -136,7 +136,7 @@ export default async function SupplyPage({ searchParams }: PageProps<"/dashboard
   return (
     <section aria-labelledby="supply-heading">
       <header className="dashboard-heading workers-heading">
-        <div>{canBrowseSellers && <Link className="text-link" href={tableUrl(supplyPath, { view: "sellers" })}>{t.paymentSellers}</Link>}<h1 id="supply-heading" tabIndex={-1}>{canBrowseSellers && seller ? seller : t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
+        <div>{canBrowseSellers && (canEdit ? <a className="text-link" href={tableUrl(supplyPath, { view: "sellers" })}>{t.paymentSellers}</a> : <Link className="text-link" href={tableUrl(supplyPath, { view: "sellers" })}>{t.paymentSellers}</Link>)}<h1 id="supply-heading" tabIndex={-1}>{canBrowseSellers && seller ? seller : t.supply}</h1><p className="intro">{t.supplyDescription}</p></div>
         <div className="finance-toolbar"><Link id="supply-totals" href={url(page, "totals")} scroll={false}
           className="button-link button-secondary">{t.supplyReportTotals}</Link>
         <ExcelLink href={tableUrl(`${supplyPath}/excel`, context)} label={t.excelExport} />
