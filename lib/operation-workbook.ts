@@ -25,7 +25,7 @@ export const supplyImportBytes = 4 * 1024 * 1024;
 
 export function operationTemplate(request: Request, area: Area, locale: Locale) {
   const t = messages[locale];
-  return tableWorkbook(request, `dargoh-${area}-template`, t[area],
+  return tableWorkbook(request, `${area}-template`, t[area],
     formats[area].map(([, label]) => ({ header: t[label], width: 26, style: { numFmt: "@" } })), []);
 }
 

@@ -22,7 +22,7 @@ body { margin: 0; line-height: 1.6; }
   padding-block: clamp(1.5rem, 6vw, 3.75rem);
   border-bottom: 3px solid var(--gold);
   color: var(--surface);
-  background: linear-gradient(100deg, var(--ink) 35%, rgb(37 42 52 / 65%)), var(--ink) url("/brand/lattice.svg") center / 11.25rem auto;
+  background: linear-gradient(100deg, var(--ink) 35%, rgb(37 42 52 / 65%)), var(--ink);
 }
 .hero img { display: block; height: auto; max-width: 100%; }
 h1, h2 { font-family: Georgia, serif; line-height: 1.15; font-weight: 600; }

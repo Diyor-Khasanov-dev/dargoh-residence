@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const t = messages[await getLocale()];
   const order = tableOrder(requestOrders, new URL(request.url).searchParams.get("order"));
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tashkent" });
-  return tableWorkbook(request, "dargoh-requests", t.requests, [
+  return tableWorkbook(request, "requests", t.requests, [
     { header: t.productName, width: 32 }, { header: t.quantity, width: 16 }, { header: t.unit, width: 18 },
     { header: t.status, width: 24 }, { header: t.date, width: 16 },
   ], workbookRows(findRequests(actor.role, order), (entry) => [

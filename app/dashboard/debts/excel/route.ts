@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const query = parseDebtQuery(Object.fromEntries(new URL(request.url).searchParams));
   if (!query.creditor) {
     const payments = await allCreditorPayments();
-    return tableWorkbook(request, "dargoh-creditors", t.creditors,
+    return tableWorkbook(request, "creditors", t.creditors,
       [t.creditor, t.date, t.creditorOriginalTotal, t.creditorCashPaid, t.creditorTransferPaid,
         t.creditorTotalPaid, t.creditorRemaining, t.creditorAdvance].map(header => ({ header, width: 25 })),
       workbookRows(findCreditors(query), entry => {
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
     }
   }
 
-  return tableWorkbook(request, "dargoh-creditor-history", t.creditorHistory, [
+  return tableWorkbook(request, "creditor-history", t.creditorHistory, [
     { header: t.creditor, width: 28 }, { header: t.debtPurpose, width: 35 }, { header: t.date, width: 14 },
     ...headings.map(header => ({ header: `${header} (UZS)`, width: 28, style: { numFmt: "#,##0.00" } })),
     { header: t.paymentComment, width: 30 },

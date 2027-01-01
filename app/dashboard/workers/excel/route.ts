@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const t = messages[await getLocale()];
   const today = employmentToday();
   const query = parseWorkerQuery(Object.fromEntries(new URL(request.url).searchParams));
-  return tableWorkbook(request, "dargoh-workers", t.workers, [
+  return tableWorkbook(request, "workers", t.workers, [
     { header: t.fullName, width: 32 }, { header: t.role, width: 20 }, { header: t.startDate, width: 23 },
     { header: t.endDate, width: 23 }, { header: t.status, width: 22 },
   ], workbookRows(findWorkers(query), (worker) => [

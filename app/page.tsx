@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { redirect } from "next/navigation";
 import { getLocale } from "@/lib/locale";
 import { messages } from "@/lib/messages";
@@ -14,8 +13,7 @@ export default async function Home() {
   return (
     <main className="login">
       <div className="brand-panel">
-        <Image className="signin-wordmark" src="/brand/dargoh-wordmark.svg"
-          alt="Dargoh Residence" width={520} height={151} preload />
+
       </div>
       <section className="signin-panel" aria-labelledby="signin-heading">
         <div className="signin-content">

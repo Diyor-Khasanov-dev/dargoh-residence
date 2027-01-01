@@ -13,8 +13,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: { default: "Dargoh Residence", template: "%s | Dargoh Residence" },
-  icons: { icon: "/brand/dargoh-mark.svg" },
+  title: { default: "", template: "%s" },
   robots: { index: false, follow: false },
 };
 
