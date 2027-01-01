@@ -40,7 +40,7 @@ function json(data: unknown, status = 200, extra?: HeadersInit) {
 }
 
 function failure(status: number, code: string, details?: { line?: number }) {
-  return json({ error: { code, ...details } }, status, status === 401 ? { "WWW-Authenticate": 'Bearer realm="Dargoh Residence"' } : undefined);
+  return json({ error: { code, ...details } }, status, status === 401 ? { "WWW-Authenticate": 'Bearer realm=""' } : undefined);
 }
 
 async function login(request: Request) {
@@ -70,7 +70,7 @@ export async function handleApi(request: Request, path: string) {
 
   try {
     if (path === loginPath) return await login(request);
-    if (!path) return json({ data: { service: "Dargoh Residence", version: "v1", docs: "/api/docs", health: "/api/health" } });
+    if (!path) return json({ data: { service: "", version: "v1", docs: "/api/docs", health: "/api/health" } });
     const endpoint = endpoints.find(item => item.path === path);
     if (!endpoint || endpoint.roles === "public") return failure(404, "notFound");
 

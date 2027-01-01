@@ -66,7 +66,7 @@ export function financeWorkbook(request: Request, entries: AsyncIterable<Finance
         usdRate ? Number(rateField(usdRate)) : "", entry.paymentComment ?? ""];
     }
   }
-  return tableWorkbook(request, entries ? accountBalance?.treasury ? "dargoh-bank" : "dargoh-finance" : "dargoh-finance-template", accountBalance?.treasury ? t.bank : t.finance, columns, rows(), {
+  return tableWorkbook(request, entries ? accountBalance?.treasury ? "bank" : "finance" : "finance-template", accountBalance?.treasury ? t.bank : t.finance, columns, rows(), {
     footer: () => entries ? [[], [t.paymentMethod, ...totalHeaders(locale), `${t.financeKassa} (UZS)`], ...footerKeys.map(key => {
       const total = totals.get(key)!;
       const balance = total.missingIncome || total.missingExpense ? null : total.income - total.expense;

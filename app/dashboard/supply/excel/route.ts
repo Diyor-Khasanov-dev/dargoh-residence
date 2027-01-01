@@ -59,7 +59,7 @@ export async function GET(request: Request) {
   const footerRow = (label: string, value?: string | number | ReturnType<typeof footerMoney>) => [null, null, label, value];
   const uzsLabel = (label: string) => `${label} (UZS)`;
 
-  return tableWorkbook(request, "dargoh-supply", t.supply, [
+  return tableWorkbook(request, "supply", t.supply, [
     { header: "№", width: 10 }, { header: t.date, width: 16 }, { header: t.purchaseProduct, width: 42 },
     ...transportFields.map(key => ({ header: t[key], width: 22 })),
     ...measures,

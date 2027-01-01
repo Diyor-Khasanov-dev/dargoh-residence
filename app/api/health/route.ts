@@ -14,7 +14,7 @@ export async function GET() {
 
   const healthy = database === "reachable";
   return Response.json({
-    service: "Dargoh Residence",
+    service: "",
     status: healthy ? "working" : "degraded",
     timestamp: new Date().toISOString(),
     checks: { application: "working", database },

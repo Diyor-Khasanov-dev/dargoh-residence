@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     const { kind, order } = movementQuery({ kind: params.get("kind"), order: params.get("order") });
     const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tashkent" });
     let number = 0;
-    return tableWorkbook(request, "dargoh-warehouse-ledger", t.stockMovement, [
+    return tableWorkbook(request, "warehouse-ledger", t.stockMovement, [
       { header: "№", width: 8 }, { header: t.productName, width: 32 }, { header: t.date, width: 16 },
       ...[t.receipt, t.issue, t.balance, t.unit, t.factoryName, ...transportFields.map(key => t[key]), t.movementKind, t.requestNote].map(header => ({ header, width: 22 })),
     ], workbookRows(warehouseLedger({ factory: factory ?? undefined, kind, order: order === "oldest" ? "oldest" : undefined }), row => {
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
   const order = tableOrder(warehouseOrders, params.get("order"));
   const entries = warehouseRows(products, locale === "ru" ? "ru-RU" : "uz-Latn-UZ", view, order);
   const unitColumns = inventoryUnitColumns(locale, showMoney, actor.role === "warehouseman");
-  return tableWorkbook(request, "dargoh-warehouse", t.warehouse, [
+  return tableWorkbook(request, "warehouse", t.warehouse, [
     { header: "№", width: 8 }, { header: t.productName, width: 36 },
     ...[t.receipt, t.issue, t.balance].map(header => ({ header, width: 18 })),
     { header: t.lowThreshold, width: 22 }, { header: t.unit, width: 22 }, { header: t.status, width: 22 }, { header: t.factoryName, width: 28 },

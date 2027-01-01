@@ -39,16 +39,15 @@ export function GET() {
   <meta name="theme-color" content="#faf9f6">
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>API reference | Dargoh Residence</title>
-  <link rel="icon" href="/brand/dargoh-mark.svg">
+  <title>API reference</title>
   <link rel="stylesheet" href="/api-docs.css">
 </head>
 <body>
   <a class="skip" href="#reference">Skip to reference</a>
   <header class="hero"><div class="wrap">
-    <img src="/brand/dargoh-wordmark.svg" alt="Dargoh Residence" width="158" height="46">
+
     <h1>API reference</h1>
-    <p>Connect a mobile app or web client to the Dargoh Residence operations platform.</p>
+    <p>Connect a mobile app or web client to the operations platform.</p>
     <a class="button" href="/api/health">Check service health</a>
   </div></header>
   <main class="wrap" id="reference" tabindex="-1">
@@ -95,7 +94,7 @@ curl https://your-project.vercel.app/api/v1/profile \\
       <p class="endpoint"><span>GET</span> <code>/api/health</code></p>
       <p>Public JSON. Returns HTTP 200 when MongoDB responds to the ping. HTTP 503 indicates the database check failed and the body reports <code>degraded</code>. This checks application and database connectivity. Invoice storage errors are reported by the invoice endpoints.</p>
       <pre><code>{
-  "service": "Dargoh Residence",
+  "service": "",
   "status": "working",
   "timestamp": "2026-12-05T09:00:00.000Z",
   "checks": {"application":"working","database":"reachable"}

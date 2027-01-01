@@ -16,7 +16,7 @@ export async function GET(request: Request, { params }: RouteContext<"/dashboard
   const unit = product.unit ?? "pieces";
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tashkent" });
   const entries = visibleMovements(product.movements, movementQuery(Object.fromEntries(new URL(request.url).searchParams)));
-  return tableWorkbook(request, "dargoh-warehouse-movements", t.stockMovement, [
+  return tableWorkbook(request, "warehouse-movements", t.stockMovement, [
     { header: "№", width: 8 }, { header: t.productName, width: 32 }, { header: t.date, width: 16 },
     ...[t.receipt, t.issue, t.balance].map(header => ({ header, width: 18 })), { header: t.unit, width: 18 }, { header: t.destinationRecipient, width: 28 },
     { header: t.destinationBlock, width: 15 }, { header: t.destinationFloor, width: 15 },

@@ -1,7 +1,6 @@
 "use client";
 
 import { Bell, CalendarClock, ClipboardCheck, HandCoins, ClipboardList, Truck, LayoutDashboard, LogOut, Menu, FileCheck2, PanelLeftClose, UserRound, UsersRound, WalletCards, Warehouse, X } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
@@ -181,14 +180,14 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
       <aside className="dashboard-sidebar" aria-label={t.sidebar}>
         <div className="sidebar-header">
           <Link href={home} aria-label={t.home} className="brand sidebar-brand">
-            <Image src="/brand/dargoh-wordmark.svg" className="sidebar-wordmark" alt="" width={145} height={42} />
+
           </Link>
           <button className="sidebar-toggle desktop-toggle" type="button"
             aria-label={collapsed ? t.expand : t.collapse}
             title={collapsed ? t.expand : t.collapse}
             aria-expanded={!collapsed} aria-controls="sidebar-menu"
             onClick={() => setCollapsed(value => !value)}>
-            {collapsed ? <Image src="/brand/dargoh-mark.svg" alt="" width={42} height={42} /> : <PanelLeftClose aria-hidden="true" />}
+            {collapsed ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
           </button>
         </div>
         {renderMenu("sidebar-menu")}
@@ -199,7 +198,7 @@ export function DashboardShell({ children, locale, role, fullName, languageSwitc
         <div className="mobile-drawer-panel">
           <div className="sidebar-header">
             <Link href={home} aria-label={t.home} className="sidebar-brand" onNavigate={closeDrawer}>
-              <Image src="/brand/dargoh-wordmark.svg" className="sidebar-wordmark" alt="" width={145} height={42} />
+
             </Link>
             <button type="button" className="sidebar-toggle" aria-label={t.close} autoFocus onClick={closeDrawer}>
               <X aria-hidden="true" />
